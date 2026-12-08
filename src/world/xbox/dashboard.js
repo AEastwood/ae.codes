@@ -61,9 +61,26 @@ export const BLADES = [
     },
 ];
 
-const TAB = 34;
-const TOP = 30;
-const BOTTOM = HEIGHT - 30;
+const TAB = 38;
+const TOP = 24;
+const BOTTOM = HEIGHT - 24;
+const BEND = 10;
+
+function bladeShift(y) {
+    const t = (y - TOP) / (BOTTOM - TOP);
+    return 4 * BEND * t * (1 - t);
+}
+
+function bladePath(ctx, left, right) {
+    const mid = (TOP + BOTTOM) / 2;
+    ctx.beginPath();
+    ctx.moveTo(left, TOP);
+    ctx.lineTo(right, TOP);
+    ctx.quadraticCurveTo(right + 2 * BEND, mid, right, BOTTOM);
+    ctx.lineTo(left, BOTTOM);
+    ctx.quadraticCurveTo(left + 2 * BEND, mid, left, TOP);
+    ctx.closePath();
+}
 
 // Where each blade's tab or open panel sits on screen
 function layout(open) {
@@ -112,7 +129,8 @@ export function createDashboard() {
         if (state.view) return input('b');
         const at = layout(state.open);
         for (let i = 0; i < BLADES.length; i += 1) {
-            if (i !== state.open && x >= at.tabX(i) && x < at.tabX(i) + TAB && y > TOP) {
+            const tabLeft = at.tabX(i) + bladeShift(y);
+            if (i !== state.open && x >= tabLeft && x < tabLeft + TAB && y > TOP && y < BOTTOM) {
                 Object.assign(state, { open: i, item: 0 });
                 return null;
             }
@@ -128,9 +146,15 @@ export function createDashboard() {
     }
 
     function drawCard(ctx, x, y, progress) {
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        const surface = ctx.createLinearGradient(x, y, x, y + 120);
+        surface.addColorStop(0, '#405056');
+        surface.addColorStop(1, '#222e33');
+        ctx.fillStyle = surface;
         roundRect(ctx, x, y, 380, 120, 10);
         ctx.fill();
+        ctx.strokeStyle = '#617174';
+        ctx.lineWidth = 1;
+        ctx.stroke();
         // Gamer picture: Lexi
         ctx.save();
         roundRect(ctx, x + 12, y + 12, 96, 96, 6);
@@ -161,7 +185,7 @@ export function createDashboard() {
         const { best, unlocked } = progress;
         const { view } = state;
         const x = at.menuX;
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillStyle = 'rgba(12,22,26,0.64)';
         roundRect(ctx, x, 100, at.right - x - 28, 330, 10);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
@@ -206,48 +230,68 @@ export function createDashboard() {
 
     // progress: { best, unlocked: Set of achievement names }
     function draw(ctx, progress, time) {
-        const back = ctx.createRadialGradient(WIDTH * 0.35, HEIGHT * 0.4, 40, WIDTH * 0.35, HEIGHT * 0.4, WIDTH * 0.8);
-        back.addColorStop(0, '#ffffff');
-        back.addColorStop(1, '#c9ced2');
+        const back = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+        back.addColorStop(0, '#aab5b6');
+        back.addColorStop(0.12, '#e9eded');
+        back.addColorStop(0.82, '#7c8a8e');
+        back.addColorStop(1, '#444f55');
         ctx.fillStyle = back;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
         const at = layout(state.open);
 
-        // Closed blades as tabs, name running up the edge
+        // The side blades are metallic, with the colour of each section on its leading edge.
         BLADES.forEach(({ name, colour }, i) => {
             if (i === state.open) return;
             const x = at.tabX(i);
-            const shade = ctx.createLinearGradient(x, 0, x + TAB, 0);
-            shade.addColorStop(0, 'rgba(255,255,255,0.15)');
-            shade.addColorStop(1, 'rgba(0,0,0,0.25)');
-            ctx.fillStyle = colour;
-            ctx.fillRect(x, TOP + 10, TAB, BOTTOM - TOP - 20);
+            const shade = ctx.createLinearGradient(x, 0, x + TAB + BEND, 0);
+            shade.addColorStop(0, '#f7faf9');
+            shade.addColorStop(0.45, '#cbd3d4');
+            shade.addColorStop(0.78, '#8e9a9e');
+            shade.addColorStop(1, '#4e6066');
+            bladePath(ctx, x, x + TAB);
             ctx.fillStyle = shade;
-            ctx.fillRect(x, TOP + 10, TAB, BOTTOM - TOP - 20);
+            ctx.fill();
+            bladePath(ctx, x + 3, x + 8);
+            ctx.fillStyle = colour;
+            ctx.fill();
             ctx.save();
-            ctx.translate(x + TAB / 2 + 6, BOTTOM - 30);
+            ctx.translate(x + TAB / 2 + BEND + 2, HEIGHT / 2);
             ctx.rotate(-Math.PI / 2);
-            ctx.fillStyle = '#ffffff';
-            ctx.font = `600 17px ${SANS}`;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#152127';
+            ctx.font = `700 17px ${SANS}`;
             ctx.fillText(name, 0, 0);
             ctx.restore();
         });
 
         // The open blade
         const { name, colour, items, card } = blade();
-        const width = at.right - at.left;
         ctx.save();
-        ctx.shadowColor = 'rgba(0,0,0,0.35)';
-        ctx.shadowBlur = 18;
+        bladePath(ctx, at.left, at.right);
+        ctx.clip();
+        const face = ctx.createLinearGradient(at.left, TOP, at.right, BOTTOM);
+        face.addColorStop(0, '#475659');
+        face.addColorStop(0.42, '#27373d');
+        face.addColorStop(1, '#142127');
+        ctx.fillStyle = face;
+        ctx.fillRect(at.left, TOP, at.right - at.left + BEND, BOTTOM - TOP);
+
+        // A broad arc gives the centre panel depth without competing with the menu.
+        ctx.beginPath();
+        ctx.moveTo(at.left, 378);
+        ctx.bezierCurveTo(at.left + 180, 396, at.right - 180, 140, at.right + BEND, 200);
+        ctx.strokeStyle = 'rgba(214,236,235,0.09)';
+        ctx.lineWidth = 54;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(12,21,25,0.58)';
+        ctx.fillRect(at.left, BOTTOM - 52, at.right - at.left + BEND, 52);
         ctx.fillStyle = colour;
-        ctx.fillRect(at.left, TOP, width, BOTTOM - TOP);
+        ctx.fillRect(at.menuX, 88, at.right - at.menuX - 24, 2);
         ctx.restore();
-        const sheen = ctx.createLinearGradient(0, TOP, 0, BOTTOM);
-        sheen.addColorStop(0, 'rgba(255,255,255,0.45)');
-        sheen.addColorStop(0.18, 'rgba(255,255,255,0.08)');
-        sheen.addColorStop(1, 'rgba(0,0,0,0.25)');
-        ctx.fillStyle = sheen;
-        ctx.fillRect(at.left, TOP, width, BOTTOM - TOP);
+        bladePath(ctx, at.left, at.right);
+        ctx.strokeStyle = '#d0dadd';
+        ctx.lineWidth = 1;
+        ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.font = `700 30px ${SANS}`;
         ctx.fillText(state.view?.title ?? name, at.menuX, 78);
@@ -265,19 +309,22 @@ export function createDashboard() {
             drawView(ctx, at, progress, time - openedAt);
         } else {
             if (card) drawCard(ctx, at.menuX, 100, progress);
-            const pulse = 0.75 + 0.25 * Math.sin(time * 4);
             items.forEach(([label], i) => {
                 const y = at.itemY(i);
                 if (i === state.item) {
-                    const bar = ctx.createLinearGradient(at.menuX, 0, at.menuX + 380, 0);
-                    bar.addColorStop(0, `rgba(255,255,255,${pulse})`);
-                    bar.addColorStop(1, 'rgba(255,255,255,0.55)');
+                    const bar = ctx.createLinearGradient(0, y - 26, 0, y + 10);
+                    bar.addColorStop(0, '#f5f9f6');
+                    bar.addColorStop(0.5, '#dce4e2');
+                    bar.addColorStop(1, '#adbdbc');
                     ctx.fillStyle = bar;
                     roundRect(ctx, at.menuX, y - 26, 380, 36, 6);
                     ctx.fill();
-                    ctx.fillStyle = '#1f3a12';
+                    ctx.fillStyle = colour;
+                    roundRect(ctx, at.menuX + 4, y - 22, 5, 28, 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#182428';
                 } else {
-                    ctx.fillStyle = '#ffffff';
+                    ctx.fillStyle = '#e0ebeb';
                 }
                 ctx.font = `600 21px ${SANS}`;
                 ctx.fillText(label, at.menuX + 16, y);
