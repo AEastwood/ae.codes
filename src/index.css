@@ -453,3 +453,12 @@ svg {
         animation: none;
     }
 }
+
+/* A guitar key lighting up as it's played */
+@keyframes guitar-key-flash {
+    from {
+        background-color: #f2c94c;
+        border-color: #f2c94c;
+        color: #0d0f1a;
+    }
+}

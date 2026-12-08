@@ -1589,10 +1589,57 @@ def sit(t):
     return s
 
 
+# The room's guitar in his hands. Where it sits is shared with the room (GUITAR_HOLD in src/world/player.js):
+# position and Euler angles (order YZX) of the guitar's own frame in the model's space, three.js axes (y up, he
+# faces +z). In its own frame the neck runs up +y from the body, the strings face +z and +x runs across them.
+GUITAR_POS = (-0.36, 0.84, 0.11)
+GUITAR_ROT = (0.0, -0.24, -1.13)
+GUITAR_HOLE = 0.36          # strum over here, along the neck from the guitar's origin
+GUITAR_FRETS = (1.04, 0.74)  # left hand from the first fret, down to the body
+
+
+def guitar_vec(v, move=True):
+    """A point (or direction, move=False) in the guitar's frame, in Blender world space."""
+    ax, ay, az = GUITAR_ROT
+    x, y, z = v
+    y, z = y * math.cos(ax) - z * math.sin(ax), y * math.sin(ax) + z * math.cos(ax)
+    x, y = x * math.cos(az) - y * math.sin(az), x * math.sin(az) + y * math.cos(az)
+    x, z = x * math.cos(ay) + z * math.sin(ay), -x * math.sin(ay) + z * math.cos(ay)
+    if move:
+        x, y, z = x + GUITAR_POS[0], y + GUITAR_POS[1], z + GUITAR_POS[2]
+    return (x, -z, y)
+
+
+def guitar(t, strum=0.0, fret=0.0):
+    """Standing with the guitar: head down to the neck, right hand over the sound hole, left hand on the frets.
+    strum sweeps the right hand down across the strings; fret slides the left hand down the neck."""
+    b = 2 * math.pi * t / STAND_LEN
+    breath = math.sin(2 * b)
+    s = stand()
+    s['hips_off'] = (0, -0.04, -0.03 - 0.004 * breath)
+    s['hips'] = (-9, 0, 4)
+    s['spine'] = (6 + 0.8 * breath, 0, 0)
+    s['chest'] = (16 - 1.2 * breath, 0, -5)
+    s['neck'] = (22, 0, 4)
+    s['head'] = (-8 + 1.5 * math.sin(b), 0, 16 + 2 * math.sin(b - 0.7))
+    s['sh_L'] = (-2 + 1.2 * breath, 6)
+    s['sh_R'] = (2 + 1.2 * breath, 4)
+    s['hand_R'] = dict(space='world', w=guitar_vec((lerp(-0.17, -0.07, strum), GUITAR_HOLE - 0.05, 0.10)),
+                       f=guitar_vec((1, 0, -0.35), False), th=guitar_vec((0.1, 1, 0.4), False), pole=(-0.9, 0.7, -0.2))
+    s['hand_L'] = dict(space='world', w=guitar_vec((0.075, lerp(*GUITAR_FRETS, fret), -0.055)),
+                       f=guitar_vec((-0.75, 0, 0.65), False), th=guitar_vec((-0.6, 0.5, -0.3), False), pole=(0.5, 0.5, -1))
+    s['foot_L'] = dict(ball=(0.16, BALL_Y + 0.01, 0), yaw=16, pitch=0)
+    s['foot_R'] = dict(ball=(-0.15, BALL_Y + 0.03, 0), yaw=-14, pitch=0)
+    return s
+
+
 CLIPS = [('Idle', idle, BAR, 64), ('Groove', groove, BAR, 64), ('Sing', sing, BAR, 64), ('Hype', hype, BAR, 96),
          ('DropJump', drop_jump, DROP_LEN, 78), ('Walk', walk, WALK_LEN, 64), ('Stand', stand_idle, STAND_LEN, 96)]
 if ROOM:
-    CLIPS = [('Walk', walk, WALK_LEN, 64), ('Stand', stand_idle, STAND_LEN, 96), ('Sit', sit, STAND_LEN, 48)]
+    # Strum and Fret are single poses; the room layers them over Guitar's first frame
+    CLIPS = [('Walk', walk, WALK_LEN, 64), ('Stand', stand_idle, STAND_LEN, 96), ('Sit', sit, STAND_LEN, 48),
+             ('Guitar', guitar, STAND_LEN, 48), ('Strum', lambda t: guitar(0, strum=1), 1.0, 1),
+             ('Fret', lambda t: guitar(0, fret=1), 1.0, 1)]
 
 
 def bake_clips(rig, poser):

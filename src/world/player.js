@@ -9,6 +9,9 @@ export const MODEL_URL = `${import.meta.env.BASE_URL}models/adam-room.glb`;
 const OUTLINE_WIDTH = 0.011;
 // The gig mic is part of the model; off stage his hands are empty
 const HIDDEN_MATERIALS = /^mic/i;
+// Where the guitar sits in his hands, in the model's space: the Guitar clip's hands are posed around this
+// (GUITAR_POS and GUITAR_ROT in build_character.py)
+export const GUITAR_HOLD = { position: [-0.36, 0.84, 0.11], rotation: [0, -0.24, -1.13, 'YZX'] };
 
 export async function loadCharacter(onProgress = () => {}) {
     try {
@@ -51,7 +54,11 @@ export function createPlayer(asset, gradientMap) {
 
     if (!asset) {
         holder.add(placeholder(gradientMap));
-        return { object: holder, update() {}, dispose() {} };
+        const grip = new THREE.Object3D();
+        grip.position.fromArray(GUITAR_HOLD.position);
+        grip.rotation.fromArray(GUITAR_HOLD.rotation);
+        holder.add(grip);
+        return { object: holder, grip, update() {}, dispose() {} };
     }
 
     const model = asset.scene;
@@ -90,19 +97,46 @@ export function createPlayer(asset, gradientMap) {
     walk?.setEffectiveWeight(0);
     sit?.setEffectiveWeight(0);
 
+    // Playing guitar: the hold pose, with the strum (right hand down across the strings) and the fret (left
+    // hand down the neck) layered on top as differences from it, so each can move on its own
+    const guitarClip = clip('Guitar');
+    const guitar = guitarClip ? mixer.clipAction(guitarClip).play() : null;
+    const layer = (name) => {
+        const source = clip(name);
+        if (!source || !guitarClip) return null;
+        const additive = THREE.AnimationUtils.makeClipAdditive(source.clone(), 0, guitarClip);
+        return mixer.clipAction(additive, undefined, THREE.AdditiveAnimationBlendMode).play();
+    };
+    const strum = layer('Strum');
+    const fret = layer('Fret');
+    for (const action of [guitar, strum, fret]) action?.setEffectiveWeight(0);
+
+    // The guitar goes here; it's on the model so it shares the clips' space exactly
+    const grip = new THREE.Object3D();
+    grip.position.fromArray(GUITAR_HOLD.position);
+    grip.rotation.fromArray(GUITAR_HOLD.rotation);
+    model.add(grip);
+
     const state = { walkWeight: 0, sitWeight: 0, blinkIn: nextBlinkDelay(), blinkAge: Infinity };
 
-    // sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the sofa
-    function update(dt, speed, sitting = 0) {
+    /*
+      sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the sofa
+      playing: { hold, strum, fret }, each 0..1, while he has the guitar
+    */
+    function update(dt, speed, sitting = 0, playing = null) {
         state.walkWeight = approach(state.walkWeight, speed > 0.05 ? 1 : 0, 6, dt);
         state.sitWeight = sit ? sitting : 0;
-        const upright = 1 - state.sitWeight;
+        const hold = guitar && playing ? playing.hold : 0;
+        const upright = (1 - state.sitWeight) * (1 - hold);
         if (walk) {
             walk.setEffectiveWeight(state.walkWeight * upright);
             walk.setEffectiveTimeScale(walkTimeScale(Math.max(speed, 0.9)));
         }
         sit?.setEffectiveWeight(state.sitWeight);
         stand?.setEffectiveWeight((walk ? 1 - state.walkWeight : 1) * upright);
+        guitar?.setEffectiveWeight(hold);
+        strum?.setEffectiveWeight(hold * (playing?.strum ?? 0));
+        fret?.setEffectiveWeight(hold * (playing?.fret ?? 0));
         mixer.update(dt);
 
         state.blinkIn -= dt;
@@ -117,6 +151,7 @@ export function createPlayer(asset, gradientMap) {
 
     return {
         object: holder,
+        grip,
         update,
         dispose() {
             mixer.stopAllAction();

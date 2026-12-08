@@ -654,24 +654,49 @@ function buildMusicCorner(root, kit) {
     }
 
     // Guitar on a little stand, leaning back, facing into the room
+    const gz = 3.0;
     const guitar = new THREE.Group();
-    guitar.position.set(W / 2 - 0.45, 0, 3.0);
+    guitar.position.set(W / 2 - 0.45, 0, gz);
     guitar.rotation.y = -Math.PI / 2;
     corner.add(guitar);
     const lean = new THREE.Group();
     lean.rotation.x = -0.22;
     lean.position.y = 0.12;
     guitar.add(lean);
-    kit.cylinder(lean, 0.19, 0.19, 0.07, COLOURS.guitar, { y: 0.22, rx: Math.PI / 2, sx: 1, sz: 1.05 }, 28);
-    kit.cylinder(lean, 0.145, 0.145, 0.07, COLOURS.guitar, { y: 0.46, rx: Math.PI / 2 }, 28);
-    kit.cylinder(lean, 0.05, 0.05, 0.075, '#1b1f22', { y: 0.38, rx: Math.PI / 2, outline: false }, 20);
-    kit.box(lean, 0.13, 0.03, 0.075, '#1b1f22', { y: 0.19, outline: false });
-    kit.box(lean, 0.055, 0.62, 0.03, COLOURS.woodDark, { y: 0.88, z: 0.01 });
-    kit.box(lean, 0.08, 0.17, 0.03, '#1b1f22', { y: 1.26, z: 0.0 });
+    // The guitar itself, in its own frame: neck up +y, strings facing +z. It comes off the stand to be played
+    const instrument = new THREE.Group();
+    lean.add(instrument);
+    const body = [
+        kit.cylinder(instrument, 0.19, 0.19, 0.07, COLOURS.guitar, { y: 0.22, rx: Math.PI / 2, sx: 1, sz: 1.05 }, 28),
+        kit.cylinder(instrument, 0.145, 0.145, 0.07, COLOURS.guitar, { y: 0.46, rx: Math.PI / 2 }, 28),
+    ];
+    kit.cylinder(instrument, 0.05, 0.05, 0.075, '#1b1f22', { y: 0.38, rx: Math.PI / 2, outline: false }, 20);
+    kit.box(instrument, 0.13, 0.03, 0.075, '#1b1f22', { y: 0.19, outline: false });
+    const neck = kit.box(instrument, 0.055, 0.62, 0.03, COLOURS.woodDark, { y: 0.88, z: 0.01 });
+    kit.box(instrument, 0.08, 0.17, 0.03, '#1b1f22', { y: 1.26, z: 0.0 });
+    // Strings, from the bridge to the nut
+    for (let i = 0; i < 6; i += 1) {
+        kit.box(instrument, 0.0025, 0.99, 0.002, '#e2dccb', { x: (i - 2.5) * 0.0085, y: 0.68, z: 0.0385, outline: false, cast: false });
+    }
     for (const side of [-1, 1]) {
         kit.cylinder(guitar, 0.012, 0.012, 0.42, COLOURS.metal, { x: side * 0.12, y: 0.2, z: 0.05, rz: side * 0.25, rx: 0.2 }, 8);
     }
-    return { minX: W / 2 - 0.72, maxX: W / 2, minZ: az - 0.3, maxZ: 3.3 };
+
+    // Picked up from in front of the stand, played facing back into the room
+    const thing = {
+        id: 'guitar',
+        kind: 'guitar',
+        targets: [...body, neck],
+        standPoint: new THREE.Vector3(W / 2 - 1.0, 0, gz - 0.25),
+        standYaw: Math.PI / 2,
+        playYaw: -Math.PI / 2,
+        anchor: new THREE.Vector3(W / 2 - 0.45, 1.65, gz),
+        label: () => 'Play guitar',
+        instrument,
+        // Where it rests on the stand, to lift it from and put it back to
+        stand: lean,
+    };
+    return { collider: { minX: W / 2 - 0.72, maxX: W / 2, minZ: az - 0.3, maxZ: 3.3 }, guitar: thing };
 }
 
 /*
@@ -881,10 +906,11 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     const desk = buildDesk(root, kit, terminalTexture);
     const lounge = buildLounge(root, kit);
     const media = buildMediaWall(root, kit, tvTexture);
+    const music = buildMusicCorner(root, kit);
     const colliders = [
         desk.collider,
         buildBookshelf(root, kit),
-        buildMusicCorner(root, kit),
+        music.collider,
         ...lounge.colliders,
         buildPlant(root, kit, -W / 2 + 0.5, BACK + 0.5, 1.1),
         buildPlant(root, kit, -W / 2 + 0.45, 2.65, 0.9),
@@ -913,12 +939,12 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     for (const wall of walls) wall.mounts.traverse((object) => { object.castShadow = false; });
 
     // Everything you can walk up to and use, besides the computer
-    const interactions = [desk.lamp, lounge.floorLamp, blind, ...lounge.seats, media.tv];
+    const interactions = [desk.lamp, lounge.floorLamp, blind, ...lounge.seats, media.tv, music.guitar];
     for (const interaction of interactions) {
         for (const target of interaction.targets) target.userData.interaction = interaction.id;
     }
 
-    return { root, walls, desk, colliders, occluders, interactions, blind, tv: media.tv, bounds: BOUNDS, ink: kit.ink };
+    return { root, walls, desk, colliders, occluders, interactions, blind, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
 }
 
 // Drops any wall the camera is behind (or nearly) down to a stub, raises the rest back up

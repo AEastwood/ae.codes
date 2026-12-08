@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { loadAnalysis, pulseAt } from '../utils/spectrum';
 import { createDesktopScreen } from './desktop/desktopScreen';
+import { soundFor, STYLES } from './guitar/music';
+import { createGuitarSound } from './guitar/sound';
 import { createGame } from './xbox/game';
 import { HEIGHT as TV_HEIGHT, WIDTH as TV_WIDTH } from './xbox/runner';
 import {
@@ -29,6 +31,10 @@ const NEAR_DESK = 0.75;            // how close (to the desk's edge) before "use
 const NEAR_THING = 0.9;            // how close to a lamp, the blind remote or a seat before its prompt shows
 const SIT_SECONDS = 0.7;
 const TV_SIZE = { width: TV_WIDTH, height: TV_HEIGHT };
+// Playing guitar: the camera stands off a little to his right, framing him from the knees up
+const GUITAR_VIEW = { side: -0.45, height: 1.15, size: { width: 2.5, height: 2.1 } };
+const STRUM_DOWN = 0.06;            // seconds to sweep across the strings, then the hand drifts back
+const STRUM_BACK = 0.28;
 // Keyboard as the controller while I'm on the Xbox
 const PAD = {
     ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
@@ -48,6 +54,10 @@ const KEYS = {
     focus     camera moving in to the monitor
     desk      at the computer: the HTML desktop sits over the monitor
     leave     camera pulling back out
+    approach / sit / tvfocus / play / tvleave         the sofa and the Xbox
+    guitarfocus  picking up the guitar and turning round to play, camera coming round to face him
+    guitar       playing it: keys 1-9
+    guitarleave  putting it back on its stand
 */
 export async function createWorld({
     canvas,
@@ -56,6 +66,7 @@ export async function createWorld({
     onMode = () => {},
     onPrompt = () => {},
     onScreenRect = () => {},
+    onGuitar = () => {},
     getDesktop = () => null,
 }) {
     // Fetch the model first: nothing touches the GPU until it's here and we're still wanted
@@ -75,6 +86,7 @@ export async function createWorld({
     const screen = createDesktopScreen();
 
     const game = createGame();
+    const guitarSound = createGuitarSound();
     const room = buildRoom(gradientMap, screen.texture, game.texture);
     scene.add(room.root);
 
@@ -102,6 +114,8 @@ export async function createWorld({
         goal: null,          // { point, then, stuck }
         seat: null,          // { seat, t, rising } while sitting down, sat, or getting up
         playAfterSit: false, // walking over to the sofa to play the Xbox
+        // With the guitar: how far picked up and turned round (0..1), and the hands
+        guitar: { t: 0, strumAge: Infinity, strumSize: 1, fret: 0, fretTo: 0, style: STYLES[0], up: false, lastAt: -Infinity },
     };
     player.object.position.copy(me.position);
 
@@ -143,6 +157,7 @@ export async function createWorld({
     for (const target of computer.targets) target.userData.interaction = 'computer';
     const interactables = things.flatMap((thing) => thing.targets);
     const roaming = () => mode === 'explore' || mode === 'approach' || mode === 'sit';
+    const withGuitar = () => mode === 'guitarfocus' || mode === 'guitar' || mode === 'guitarleave';
     // What a click on the scene landed on, if it's something to use
     const thingHit = () => {
         const hit = raycaster.intersectObjects(interactables, false)[0];
@@ -222,6 +237,8 @@ export async function createWorld({
         } else if (thing.kind === 'seat') {
             me.seat = { seat: thing, t: 0, rising: false };
             setMode('sit');
+        } else if (thing.kind === 'guitar') {
+            pickUpGuitar();
         } else {
             thing.act();
             setMode('explore');
@@ -231,6 +248,87 @@ export async function createWorld({
     function leave() {
         if (mode === 'desk' || mode === 'focus') setMode('leave');
         if (mode === 'play' || mode === 'tvfocus') setMode('tvleave');
+        if (mode === 'guitar' || mode === 'guitarfocus') setMode('guitarleave');
+    }
+
+    // --- Guitar ----------------------------------------------------------------------------------------
+    const { guitar: guitarThing } = room;
+    const instrument = guitarThing.instrument;
+    const standPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+    const gripPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+    const unit = new THREE.Vector3();
+    const guitarShot = { centre: new THREE.Vector3(), normal: new THREE.Vector3(), size: GUITAR_VIEW.size, keepPlayer: true };
+
+    function pickUpGuitar() {
+        // Frame him where he'll stand to play, facing back into the room
+        const yaw = guitarThing.playYaw;
+        guitarShot.centre.set(me.position.x + Math.sin(yaw) * 0.12, GUITAR_VIEW.height, me.position.z + Math.cos(yaw) * 0.12);
+        guitarShot.normal.set(Math.sin(yaw + GUITAR_VIEW.side), 0, Math.cos(yaw + GUITAR_VIEW.side));
+        view.shot = guitarShot;
+        // Off the stand and into the room, so it can go where his hands are
+        guitarThing.stand.updateMatrixWorld(true);
+        guitarThing.stand.matrixWorld.decompose(standPose.position, standPose.quaternion, unit);
+        room.root.attach(instrument);
+        setMode('guitarfocus');
+        onGuitar({ style: me.guitar.style, key: null });
+    }
+
+    function putBackGuitar() {
+        guitarThing.stand.add(instrument);
+        instrument.position.set(0, 0, 0);
+        instrument.quaternion.identity();
+        me.guitar.t = 0;
+    }
+
+    // Keys 1-9: a note or a chord, with a strum of the right hand and the left hand moving on the neck
+    function pluck(key) {
+        if (mode !== 'guitar') return;
+        const sound = soundFor(me.guitar.style, key);
+        if (!sound) return;
+        const now = performance.now() / 1000;
+        const chord = sound.frequencies.length > 1;
+        // Quick chords alternate down and up strokes, like strumming in time
+        me.guitar.up = chord && now - me.guitar.lastAt < 0.4 ? !me.guitar.up : false;
+        me.guitar.lastAt = now;
+        me.guitar.strumAge = 0;
+        me.guitar.strumSize = chord ? 1 : 0.45;
+        me.guitar.fretTo = sound.fret;
+        guitarSound.play(sound.frequencies, { up: me.guitar.up });
+        onGuitar({ style: me.guitar.style, key });
+    }
+
+    function setGuitarStyle(style = STYLES[(STYLES.indexOf(me.guitar.style) + 1) % STYLES.length]) {
+        if (!STYLES.includes(style)) return;
+        me.guitar.style = style;
+        onGuitar({ style, key: null });
+    }
+
+    // How far down the strings his right hand is, 0..1, from the last strum
+    function strumAmount() {
+        const { strumAge: age, strumSize: size, up } = me.guitar;
+        if (age < STRUM_DOWN) return size * (up ? 1 - age / STRUM_DOWN : age / STRUM_DOWN);
+        const back = Math.max(0, 1 - (age - STRUM_DOWN) / STRUM_BACK);
+        return size * (up ? 0 : easeInOutCubic(back));
+    }
+
+    function moveGuitar(dt) {
+        const g = me.guitar;
+        if (mode === 'guitarfocus' || mode === 'guitar') g.t = view.focus;
+        if (mode === 'guitarleave') g.t = view.focus;
+        g.strumAge += dt;
+        g.fret = approach(g.fret, g.fretTo, 10, dt);
+        // First lift it off the stand while still facing it, then turn round with it
+        const lift = easeInOutCubic(THREE.MathUtils.clamp(g.t * 2, 0, 1));
+        const turn = easeInOutCubic(THREE.MathUtils.clamp(g.t * 2 - 0.6, 0, 1));
+        me.yaw = guitarThing.standYaw + wrapAngle(guitarThing.playYaw - guitarThing.standYaw) * turn;
+        player.object.position.copy(me.position);
+        player.object.rotation.y = me.yaw;
+        player.object.updateMatrixWorld(true);
+        player.grip.matrixWorld.decompose(gripPose.position, gripPose.quaternion, unit);
+        instrument.position.lerpVectors(standPose.position, gripPose.position, lift);
+        instrument.quaternion.slerpQuaternions(standPose.quaternion, gripPose.quaternion, lift);
+        // The room is at the origin, unrotated, so its space is the world's
+        return { hold: lift, strum: strumAmount() * lift, fret: g.fret * lift };
     }
 
     function aim(event) {
@@ -309,6 +407,20 @@ export async function createWorld({
             if (!action) return;
             event.preventDefault();
             if (game.press(action) === 'exit') leave();
+            return;
+        }
+        if (mode === 'guitar') {
+            const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
+            if (digit) {
+                event.preventDefault();
+                if (!event.repeat) pluck(Number(digit[1]));
+            } else if (event.code === 'Tab') {
+                event.preventDefault();
+                setGuitarStyle();
+            } else if (event.code === 'Escape' || KEYS[event.code]) {
+                event.preventDefault();
+                leave();
+            }
             return;
         }
         if (!roaming()) return;
@@ -441,9 +553,10 @@ export async function createWorld({
             }
         }
 
+        const playing = withGuitar() ? moveGuitar(dt) : null;
         player.object.position.copy(me.position);
         player.object.rotation.y = me.yaw;
-        player.update(dt, direction ? me.speed : 0, sitting);
+        player.update(dt, direction ? me.speed : 0, sitting, playing);
     }
 
     function moveCamera(dt) {
@@ -456,12 +569,17 @@ export async function createWorld({
             view.target.z + Math.cos(view.yaw) * flat,
         );
 
-        if (mode === 'focus' || mode === 'tvfocus') view.focus = Math.min(1, view.focus + dt / FOCUS_SECONDS);
-        if (mode === 'leave' || mode === 'tvleave') view.focus = Math.max(0, view.focus - dt / FOCUS_SECONDS);
+        if (mode === 'focus' || mode === 'tvfocus' || mode === 'guitarfocus') view.focus = Math.min(1, view.focus + dt / FOCUS_SECONDS);
+        if (mode === 'leave' || mode === 'tvleave' || mode === 'guitarleave') view.focus = Math.max(0, view.focus - dt / FOCUS_SECONDS);
         if (mode === 'focus' && view.focus >= 1) setMode('desk');
         if (mode === 'leave' && view.focus <= 0) setMode('explore');
         if (mode === 'tvfocus' && view.focus >= 1) setMode('play');
         if (mode === 'tvleave' && view.focus <= 0) setMode('sit');
+        if (mode === 'guitarfocus' && view.focus >= 1) setMode('guitar');
+        if (mode === 'guitarleave' && view.focus <= 0) {
+            putBackGuitar();
+            setMode('explore');
+        }
 
         const shot = view.shot ?? deskShot;
         const distance = fitDistance(shot.size.width, shot.size.height, camera.fov, camera.aspect);
@@ -474,8 +592,8 @@ export async function createWorld({
         // before that, so without this they trail the camera by a frame and swim whenever it moves
         camera.updateMatrixWorld();
 
-        // He'd fill the lens as it passes his head
-        player.object.visible = t < 0.45;
+        // He'd fill the lens as it passes his head (unless the shot is of him)
+        player.object.visible = shot.keepPlayer || t < 0.45;
     }
 
     function updatePrompt() {
@@ -551,7 +669,7 @@ export async function createWorld({
         game.update(dt, mode === 'play');
         sightLines[0].set(me.position.x, 1.6, me.position.z);
         sightLines[1].set(me.position.x, 0.9, me.position.z);
-        updateOccluders(room.occluders, camera.position, view.focus > 0 ? [] : sightLines);
+        updateOccluders(room.occluders, camera.position, view.focus > 0 && !view.shot?.keepPlayer ? [] : sightLines);
         marker.material.opacity = Math.max(0, marker.material.opacity - dt * 1.2);
         marker.scale.setScalar(1 + (0.9 - marker.material.opacity) * 0.6);
         const desktop = getDesktop();
@@ -566,6 +684,9 @@ export async function createWorld({
 
     return {
         interact: () => interact(),
+        // The guitar's on-screen keys
+        pluck,
+        setGuitarStyle,
         // A picture of the desktop as I left it, for the monitor to keep showing
         setScreenImage: (image) => screen.show(image),
         leave,
@@ -583,6 +704,7 @@ export async function createWorld({
             player.dispose();
             screen.dispose();
             game.dispose();
+            guitarSound.dispose();
             room.ink.dispose();
             disposeObject(scene);
             gradientMap.dispose();
