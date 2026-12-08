@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { useMemo, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MusicPlayerContext } from '../context/MusicPlayerContextObject';
@@ -11,7 +12,7 @@ vi.mock('./webgl', () => ({ hasWebGL: () => webgl.available }));
 vi.mock('./engine', () => ({
     createWorld: vi.fn(async (options) => {
         engine.options = options;
-        engine.instance = { interact: vi.fn(), leave: vi.fn(), dispose: vi.fn() };
+        engine.instance = { interact: vi.fn(), leave: vi.fn(), dispose: vi.fn(), setGuitarStyle: vi.fn(), drum: vi.fn() };
         options.onMode('explore');
         return engine.instance;
     }),
@@ -102,6 +103,58 @@ describe('World', () => {
         fireEvent.click(within(player).getByRole('button', { name: 'Play' }));
         expect(within(player).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Pause music' })).toBeInTheDocument();
+    });
+
+    it('judges a guitar hit against the recording position and stops playback on exit', async () => {
+        const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+        const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+        const animation = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+        const objectUrl = 'blob:http://localhost/recording';
+        const revoke = vi.fn();
+        vi.stubGlobal('URL', class extends URL {
+            static createObjectURL() { return objectUrl; }
+            static revokeObjectURL = revoke;
+        });
+        try {
+            const { container } = renderWorld();
+            await screen.findByText(/WASD/);
+            act(() => engine.options.onMode('guitar'));
+            const bytes = readFileSync('public/audio/guitar/highway-to-hell.sng');
+            vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+                ok: true,
+                arrayBuffer: async () => Uint8Array.from(bytes).buffer,
+            });
+            fireEvent.click(screen.getByRole('button', { name: /Highway to Hell/ }));
+            await screen.findByRole('button', { name: 'Start song' });
+            const audio = container.querySelector(`audio[src="${objectUrl}"]`);
+            expect(audio).toBeInTheDocument();
+            Object.defineProperties(audio, {
+                paused: { get: () => false },
+                readyState: { get: () => 4 },
+                ended: { get: () => false },
+                currentTime: { value: 4.005 },
+            });
+            animation.mockClear();
+            await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start song' })));
+            expect(play).toHaveBeenCalledOnce();
+            act(() => {
+                for (const key of [2, 3]) engine.options.onGuitar({ style: 'notes', key, time: -100 });
+            });
+            act(() => animation.mock.calls[0][0](0));
+            expect(screen.getByText('Perfect!')).toBeInTheDocument();
+            act(() => engine.options.onGuitar({ style: 'notes', key: 1, time: -100 }));
+            act(() => animation.mock.lastCall[0](0));
+            expect(screen.getByText('Wrong note')).toBeInTheDocument();
+            expect(screen.getByText('streak 0')).toBeInTheDocument();
+            act(() => engine.options.onMode('explore'));
+            expect(pause).toHaveBeenCalledOnce();
+            expect(revoke).toHaveBeenCalledWith(objectUrl);
+        } finally {
+            play.mockRestore();
+            pause.mockRestore();
+            animation.mockRestore();
+            vi.unstubAllGlobals();
+        }
     });
 
     it('runs the terminal, and `open github` takes the browser there', async () => {

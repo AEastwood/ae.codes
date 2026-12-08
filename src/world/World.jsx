@@ -55,7 +55,7 @@ export default function World() {
         return () => guitarListeners.current.delete(listener);
     }, []);
     const pluck = useCallback((key) => engineRef.current?.pluck(key), []);
-    const setGuitarStyle = useCallback((style) => engineRef.current?.setGuitarStyle(style), []);
+    const setGuitarStyle = useCallback((style, chartSounds) => engineRef.current?.setGuitarStyle(style, chartSounds), []);
     const drum = useCallback((kind) => engineRef.current?.drum(kind), []);
 
     useEffect(() => {
@@ -174,7 +174,7 @@ export default function World() {
     const HINTS = {
         sit: touch ? 'Tap the TV to play · tap anywhere else to get up' : 'E to play Xbox · WASD to get up · drag to look',
         play: touch ? 'Tap the TV to choose · tap to jump in the game' : 'Arrows / WASD to move · Enter to select · Esc to go back',
-        guitar: touch ? 'Tap the keys as the notes reach the line' : 'Hit 1-9 as the notes reach the line · Esc to put it down',
+        guitar: touch ? 'Tap the keys as the notes reach the line' : 'Match the numbered notes at the line · Esc to put it down',
     };
     const hint = HINTS[mode] ?? (touch
         ? 'Tap to walk · drag to look around · tap the computer to use it'

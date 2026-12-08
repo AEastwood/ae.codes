@@ -159,7 +159,7 @@ export function createGuitarSound() {
             });
             while (voices.length > MAX_VOICES) damp(voices.shift(), now);
         },
-        // One hit of the backing kit (kick, snare, hat) or the count-in (click, accent), now
+        // One hit of the backing kit or count-in.
         drum(kind) {
             const audio = ready();
             if (!audio || !DRUMS[kind]) return;

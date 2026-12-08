@@ -61,13 +61,21 @@ export function chartLength(chart) {
 */
 export function createRun(chart) {
     const notes = chart.notes
-        .map(([beat, key]) => ({ beat, key, time: beatTime(chart, beat), result: null }))
+        .map(([beat, key]) => ({ beat, key, time: beatTime(chart, beat), result: null, pressed: null }))
         .sort((a, b) => a.time - b.time);
+    const groups = new Map();
+    for (const note of notes) {
+        if (!groups.has(note.time)) groups.set(note.time, []);
+        groups.get(note.time).push(note);
+    }
+    const orderedGroups = [...groups.values()];
+    let nextGroup = 0;
     const state = {
         notes,
         score: 0,
         streak: 0,
         bestStreak: 0,
+        wrongPresses: 0,
         counts: { perfect: 0, good: 0, miss: 0 },
         last: null,          // { result, key, time } of the latest hit or miss, for the panel to show
         finished: false,
@@ -76,17 +84,31 @@ export function createRun(chart) {
 
     const multiplier = () => Math.min(4, 1 + Math.floor(state.streak / 10));
 
-    function settle(note, result, time) {
-        note.result = result;
-        state.counts[result] += 1;
-        if (result === 'miss') {
+    function settle(group, missed, key, time) {
+        const result = missed ? 'miss' : group.some((note) => note.pressed === 'good') ? 'good' : 'perfect';
+        for (const note of group) {
+            note.result = missed ? 'miss' : note.pressed;
+            state.counts[note.result] += 1;
+        }
+        if (missed) {
             state.streak = 0;
         } else {
             state.streak += 1;
             state.bestStreak = Math.max(state.bestStreak, state.streak);
-            state.score += POINTS[result] * multiplier();
+            state.score += group.reduce((points, note) => points + POINTS[note.result], 0) * multiplier();
         }
-        state.last = { result, key: note.key, time };
+        state.last = { result, key, time };
+    }
+
+    function advance(time) {
+        while (nextGroup < orderedGroups.length) {
+            const group = orderedGroups[nextGroup];
+            if (time - group[0].time <= WINDOWS.good) break;
+            if (!group[0].result) settle(group, true, group[0].key, time);
+            nextGroup += 1;
+        }
+        if (time >= end) state.finished = true;
+        return state;
     }
 
     return {
@@ -94,25 +116,30 @@ export function createRun(chart) {
         multiplier,
         // A key pressed at `time`: the closest waiting note in its lane, if it's close enough
         press(key, time) {
+            advance(time);
+            if (state.finished) return null;
             let best = null;
             for (const note of notes) {
-                if (note.result || note.key !== key) continue;
+                if (note.result || note.pressed || note.key !== key) continue;
                 const off = Math.abs(note.time - time);
                 if (off <= WINDOWS.good && (!best || off < Math.abs(best.time - time))) best = note;
             }
-            if (!best) return null;
-            const result = Math.abs(best.time - time) <= WINDOWS.perfect ? 'perfect' : 'good';
-            settle(best, result, time);
-            return result;
+            if (!best) {
+                if (time >= beatTime(chart, 0) - WINDOWS.good) {
+                    state.streak = 0;
+                    state.wrongPresses += 1;
+                    state.last = { result: 'wrong', key, time };
+                }
+                return null;
+            }
+            best.pressed = Math.abs(best.time - time) <= WINDOWS.perfect ? 'perfect' : 'good';
+            const group = groups.get(best.time);
+            if (group.some((note) => !note.pressed)) return null;
+            settle(group, false, key, time);
+            return state.last.result;
         },
         // Moves the run on to `time`: notes gone past the line unplayed are missed
-        update(time) {
-            for (const note of notes) {
-                if (!note.result && time - note.time > WINDOWS.good) settle(note, 'miss', time);
-            }
-            if (time >= end && !state.finished) state.finished = true;
-            return state;
-        },
+        update: advance,
         end,
         // Share of the notes played, 0..1
         accuracy: () => (notes.length ? (state.counts.perfect + state.counts.good) / notes.length : 0),

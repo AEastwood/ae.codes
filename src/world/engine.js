@@ -283,7 +283,7 @@ export async function createWorld({
     // Keys 1-9: a note or a chord, with a strum of the right hand and the left hand moving on the neck
     function pluck(key) {
         if (mode !== 'guitar') return;
-        const sound = soundFor(me.guitar.style, key);
+        const sound = me.guitar.chartSounds ? me.guitar.chartSounds[key - 1] : soundFor(me.guitar.style, key);
         if (!sound) return;
         const now = performance.now() / 1000;
         const chord = sound.frequencies.length > 1;
@@ -293,13 +293,18 @@ export async function createWorld({
         me.guitar.strumAge = 0;
         me.guitar.strumSize = chord ? 1 : 0.45;
         me.guitar.fretTo = sound.fret;
-        guitarSound.play(sound.frequencies, { up: me.guitar.up });
+        if (!me.guitar.chartSounds) guitarSound.play(sound.frequencies, { up: me.guitar.up });
         onGuitar({ style: me.guitar.style, key, time: now });
     }
 
-    function setGuitarStyle(style = STYLES[(STYLES.indexOf(me.guitar.style) + 1) % STYLES.length]) {
+    function setGuitarStyle(style, chartSounds = null) {
+        if (style === undefined) {
+            if (me.guitar.chartSounds) return;
+            style = STYLES[(STYLES.indexOf(me.guitar.style) + 1) % STYLES.length];
+        }
         if (!STYLES.includes(style)) return;
         me.guitar.style = style;
+        me.guitar.chartSounds = chartSounds;
         onGuitar({ style, key: null });
     }
 
@@ -688,7 +693,7 @@ export async function createWorld({
         pluck,
         setGuitarStyle,
         // A beat of the play-along's backing, or its count-in click
-        drum: (kind) => guitarSound.drum(kind),
+        drum: guitarSound.drum,
         // A picture of the desktop as I left it, for the monitor to keep showing
         setScreenImage: (image) => screen.show(image),
         leave,

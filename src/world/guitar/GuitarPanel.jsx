@@ -4,6 +4,7 @@ import Highway from './Highway';
 import { SONGS, SOUNDS, STYLES } from './music';
 import { loadGuitar, saveGuitar } from './saved';
 import { SONGS_LIST } from './songs';
+import { readSongPackage } from './sng';
 
 const STYLE_NAMES = { notes: 'Notes', chords: 'Chords' };
 const VIEWS = [['songs', 'Songs'], ['free', 'Free play']];
@@ -41,10 +42,18 @@ function SongList({ songs, best, onPlay }) {
                         >
                             <span>
                                 <span className="block text-gray-100">{song.name}</span>
-                                <span className="text-gray-500">{song.level} · {song.bpm} bpm · {STYLE_NAMES[song.style]}</span>
+                                <span className="text-gray-400">{song.level}</span>
                             </span>
-                            <span className="text-[#f2c94c]">{best[song.id] ? best[song.id].toLocaleString() : ''}</span>
+                            <span className="text-[#f2c94c]">{best[song.scoreKey] ? best[song.scoreKey].toLocaleString() : ''}</span>
                         </button>
+                        <a
+                            className="ml-2 text-[#5fd3c7] underline"
+                            href={song.packageUrl}
+                            download
+                            aria-label={`Download ${song.name} for Clone Hero`}
+                        >
+                            Download .sng
+                        </a>
                     </li>
                 ))}
             </ul>
@@ -68,6 +77,7 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
     const keysRef = useRef(null);
     const [view, setView] = useState('songs');
     const [song, setSong] = useState(null);
+    const [loaded, setLoaded] = useState(null);
     const [best, setBest] = useState(() => loadGuitar().best);
 
     const keepBest = (next) => {
@@ -75,14 +85,39 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
         saveGuitar({ best: next });
     };
 
-    // A song is played in its own style, whatever the switch says
+    // Apply the selected arrangement until the player returns to the menu or leaves the guitar.
     useEffect(() => {
-        if (song && style !== song.style) onStyle(song.style);
-    }, [song, style, onStyle]);
+        if (!song) return;
+        onStyle(song.style, song.sounds);
+        return () => onStyle(song.style);
+    }, [song, onStyle]);
+
+    useEffect(() => {
+        if (!song) return;
+        const controller = new AbortController();
+        let recording;
+        async function load() {
+            try {
+                const response = await fetch(song.packageUrl, { signal: controller.signal });
+                if (!response.ok) throw new Error('Song package unavailable');
+                const { notes, audio } = readSongPackage(await response.arrayBuffer(), song);
+                if (controller.signal.aborted) return;
+                recording = URL.createObjectURL(audio);
+                setLoaded({ song, chart: { ...song, notes, recording } });
+            } catch {
+                if (!controller.signal.aborted) setLoaded({ song, chart: null });
+            }
+        }
+        load();
+        return () => {
+            controller.abort();
+            if (recording) URL.revokeObjectURL(recording);
+        };
+    }, [song]);
 
     const play = (chart) => {
-        onStyle(chart.style);
-        setSong({ ...chart, run: Date.now() });
+        setLoaded(null);
+        setSong({ ...chart });
     };
 
     return (
@@ -111,16 +146,22 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
             )}
 
             <div className="absolute bottom-14 left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2">
-                {view === 'songs' && song && (
+                {song && loaded?.song !== song && <p role="status" className="rounded bg-[#0d0f1a] px-4 py-2">Loading song…</p>}
+                {song && loaded?.song === song && !loaded.chart && (
+                    <div className="pointer-events-auto rounded bg-[#0d0f1a] p-4 text-center">
+                        <p role="alert">Couldn’t load the song package.</p>
+                        <button type="button" className="text-[#5fd3c7] underline" onClick={() => setSong(null)}>Back to songs</button>
+                    </div>
+                )}
+                {song && loaded?.song === song && loaded.chart && (
                     <Highway
-                        key={song.run}
-                        chart={song}
+                        chart={loaded.chart}
                         keysRef={keysRef}
                         listen={listen}
                         onDrum={onDrum}
-                        best={best[song.id] ?? 0}
+                        best={best[song.scoreKey] ?? 0}
                         onFinish={({ score }) => {
-                            if (score > (best[song.id] ?? 0)) keepBest({ ...best, [song.id]: score });
+                            if (score > (best[song.scoreKey] ?? 0)) keepBest({ ...best, [song.scoreKey]: score });
                         }}
                         onBack={() => setSong(null)}
                     />
@@ -143,7 +184,7 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
                     </div>
                 )}
                 <div ref={keysRef} className="pointer-events-auto relative flex gap-1.5">
-                    {SOUNDS[style].map((sound, i) => (
+                    {(song?.sounds ?? SOUNDS[style]).map((sound, i) => (
                         <button
                             // A new key each time it's played remounts it, restarting the flash
                             key={lastKey?.key === i + 1 ? `${i}-${lastKey.count}` : i}
@@ -160,7 +201,9 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
                             onClick={(event) => event.detail === 0 && onPluck(i + 1)}
                         >
                             <span className="text-[10px] opacity-60">{i + 1}</span>
-                            <span className="text-sm">{sound.label}</span>
+                            {sound.colour
+                                ? <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: sound.colour }} />
+                                : <span className="text-sm">{sound.label}</span>}
                         </button>
                     ))}
                 </div>

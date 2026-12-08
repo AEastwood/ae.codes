@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { beatTime, chartLength, COUNT_IN, createRun, grade, parseChart, WINDOWS } from './rhythm';
+import { readFileSync } from 'node:fs';
+import { beatTime, chartLength, COUNT_IN, createRun, grade, parseChart } from './rhythm';
 import { loadGuitar, SAVE_KEY, saveGuitar } from './saved';
 import { SONGS_LIST } from './songs';
+import { readSongPackage } from './sng';
 
 const memory = () => {
     const data = new Map();
@@ -33,10 +35,22 @@ describe('chart text', () => {
     });
 
     it('parses every song that comes with the guitar', () => {
-        expect(SONGS_LIST.length).toBeGreaterThanOrEqual(5);
-        for (const song of SONGS_LIST) {
-            expect(song.notes.length).toBeGreaterThan(8);
-            expect(new Set(SONGS_LIST.map((entry) => entry.id)).size).toBe(SONGS_LIST.length);
+        expect(SONGS_LIST.map((song) => song.id)).toEqual([
+            'highway-to-hell', 'the-final-countdown', 'through-the-fire-and-flames', 'misery-business',
+        ]);
+        const noteCounts = [699, 1149, 2835, 953];
+        for (const [index, song] of SONGS_LIST.entries()) {
+            expect(song.level).toBe('Hard');
+            const bytes = readFileSync(`public/audio/guitar/${song.id}.sng`);
+            const { notes, audio } = readSongPackage(Uint8Array.from(bytes).buffer, song);
+            expect(notes).toHaveLength(noteCounts[index]);
+            expect(audio.type).toBe('audio/mpeg');
+            expect(audio.size).toBeGreaterThan(1000);
+            expect(song.sounds).toHaveLength(5);
+            for (const [, key] of notes) {
+                expect(song.sounds[key - 1]?.frequencies.every((pitch) => pitch > 0)).toBe(true);
+            }
+            expect(song.packageUrl).toMatch(new RegExp(`/audio/guitar/${song.id}\\.sng$`));
         }
     });
 });
@@ -54,12 +68,12 @@ describe('play-along run', () => {
         const run = createRun(chart);
         const first = beatTime(chart, 0);
         expect(run.press(2, first)).toBeNull();                       // wrong lane
-        expect(run.press(1, first + WINDOWS.good + 0.01)).toBeNull(); // too late
         expect(run.press(1, first + 0.02)).toBe('perfect');
         expect(run.press(1, first + 0.02)).toBeNull();                // already played
         expect(run.press(2, beatTime(chart, 1) - 0.1)).toBe('good');
         expect(run.state.score).toBe(150);
-        expect(run.state.streak).toBe(2);
+        expect(run.state.streak).toBe(1);
+        expect(run.state.wrongPresses).toBe(2);
     });
 
     it('misses notes that go past, breaks the streak and finishes', () => {
@@ -82,6 +96,37 @@ describe('play-along run', () => {
         expect(run.multiplier()).toBe(4);
         // 9 at x1, then ten each at x2 and x3, and the last eleven at x4
         expect(run.state.score).toBe(100 * (9 * 1 + 10 * 2 + 10 * 3 + 11 * 4));
+    });
+
+    it('resets a multiplier on a wrong lane or a press between notes', () => {
+        const long = { ...chart, notes: Array.from({ length: 24 }, (_, i) => [i, 1]) };
+        const run = createRun(long);
+        for (let i = 0; i < 10; i += 1) run.press(1, beatTime(long, i));
+        expect(run.multiplier()).toBe(2);
+        run.press(2, beatTime(long, 10));
+        expect(run.multiplier()).toBe(1);
+        expect(run.press(1, beatTime(long, 10))).toBe('perfect');
+        run.press(1, beatTime(long, 10.5));
+        expect(run.state.streak).toBe(0);
+        expect(run.state.bestStreak).toBe(10);
+        expect(run.state.wrongPresses).toBe(2);
+        expect(run.state.counts.miss).toBe(0);
+    });
+
+    it('counts a completed chord as one streak hit and an incomplete chord as missed', () => {
+        const chords = { ...chart, notes: [[0, 1], [0, 3], [1, 2], [1, 4]] };
+        const run = createRun(chords);
+        const first = beatTime(chords, 0);
+        expect(run.press(1, first)).toBeNull();
+        expect(run.state.streak).toBe(0);
+        expect(run.press(3, first + 0.03)).toBe('perfect');
+        expect(run.state.streak).toBe(1);
+        expect(run.state.score).toBe(200);
+        run.press(2, beatTime(chords, 1));
+        run.update(beatTime(chords, 1.5));
+        expect(run.state.streak).toBe(0);
+        expect(run.state.counts.miss).toBe(2);
+        expect(run.accuracy()).toBe(0.5);
     });
 
     it('grades by accuracy', () => {
