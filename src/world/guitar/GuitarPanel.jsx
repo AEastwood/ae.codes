@@ -46,14 +46,6 @@ function SongList({ songs, best, onPlay }) {
                             </span>
                             <span className="text-[#f2c94c]">{best[song.scoreKey] ? best[song.scoreKey].toLocaleString() : ''}</span>
                         </button>
-                        <a
-                            className="ml-2 text-[#5fd3c7] underline"
-                            href={song.packageUrl}
-                            download
-                            aria-label={`Download ${song.name} for Clone Hero`}
-                        >
-                            Download .sng
-                        </a>
                     </li>
                 ))}
             </ul>
