@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   build: {
     sourcemap: false,
+    // three.js is its own lazily loaded chunk (~640 kB, ~160 kB gzipped), loaded behind the loading screen
+    chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
         codeSplitting: {
@@ -13,6 +15,10 @@ export default defineConfig({
             {
               name: 'vendor',
               test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/
+            },
+            {
+              name: 'three',
+              test: /node_modules[\\/]three[\\/]/
             }
           ]
         }

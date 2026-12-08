@@ -1,0 +1,592 @@
+import * as THREE from 'three';
+import { loadAnalysis, pulseAt } from '../utils/spectrum';
+import { createDesktopScreen } from './desktop/desktopScreen';
+import { createGame } from './xbox/game';
+import { HEIGHT as TV_HEIGHT, WIDTH as TV_WIDTH } from './xbox/runner';
+import {
+    approach,
+    directionTo,
+    distanceToBox,
+    easeInOutCubic,
+    fitDistance,
+    inputDirection,
+    PLAYER_RADIUS,
+    resolveCollisions,
+    turnTowards,
+    WALK_SPEED,
+    wrapAngle,
+    yawOf,
+} from './movement';
+import { createPlayer, loadCharacter } from './player';
+import { buildRoom, HIDDEN_LAYER, updateOccluders, updateWalls } from './room';
+import { createGradientMap, disposeObject } from './toon';
+
+const FOV = 42;
+// On tall screens, keep the width of view a landscape screen gets instead of zooming in on me
+const viewFov = (aspect) => Math.min(78, (2 * Math.atan(Math.tan((FOV * Math.PI) / 360) * Math.max(1, 1.3 / aspect)) * 180) / Math.PI);
+const FOCUS_SECONDS = 1.1;
+const NEAR_DESK = 0.75;            // how close (to the desk's edge) before "use computer" shows
+const NEAR_THING = 0.9;            // how close to a lamp, the blind remote or a seat before its prompt shows
+const SIT_SECONDS = 0.7;
+const TV_SIZE = { width: TV_WIDTH, height: TV_HEIGHT };
+// Keyboard as the controller while I'm on the Xbox
+const PAD = {
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+    Enter: 'a', Space: 'a', KeyE: 'a', Escape: 'b', Backspace: 'b', KeyQ: 'b',
+};
+const PITCH_RANGE = [0.28, 1.15];
+const DISTANCE_RANGE = [3.2, 9];
+const KEYS = {
+    KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back',
+    KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+};
+
+/*
+  Modes:
+    explore   walking about
+    approach  walking himself to the desk after "use computer"
+    focus     camera moving in to the monitor
+    desk      at the computer: the HTML desktop sits over the monitor
+    leave     camera pulling back out
+*/
+export async function createWorld({
+    canvas,
+    isCancelled = () => false,
+    onProgress = () => {},
+    onMode = () => {},
+    onPrompt = () => {},
+    onScreenRect = () => {},
+    getDesktop = () => null,
+}) {
+    // Fetch the model first: nothing touches the GPU until it's here and we're still wanted
+    const asset = await loadCharacter(onProgress);
+    if (isCancelled()) return null;
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0d0f1a');
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
+
+    const gradientMap = createGradientMap();
+    const screen = createDesktopScreen();
+
+    const game = createGame();
+    const room = buildRoom(gradientMap, screen.texture, game.texture);
+    scene.add(room.root);
+
+    scene.add(new THREE.HemisphereLight(0xa9b8ff, 0x3b2a24, 1.5));
+    const key = new THREE.DirectionalLight(0xfff1dc, 1.7);
+    key.position.set(3.5, 9, 5.5);
+    key.target.position.set(0, 0, -0.5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, near: 1, far: 25 });
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.025;
+    // Props hidden from the camera still cast, so their shadows don't blink as I walk behind them
+    key.shadow.camera.layers.enable(HIDDEN_LAYER);
+    scene.add(key, key.target);
+
+    const player = createPlayer(asset, gradientMap);
+    scene.add(player.object);
+
+    // Where he is, and where he's going if he's walking himself somewhere
+    const me = {
+        position: new THREE.Vector3(-0.6, 0, 1.6),
+        yaw: 0.7,
+        speed: 0,
+        goal: null,          // { point, then, stuck }
+        seat: null,          // { seat, t, rising } while sitting down, sat, or getting up
+        playAfterSit: false, // walking over to the sofa to play the Xbox
+    };
+    player.object.position.copy(me.position);
+
+    const marker = new THREE.Mesh(
+        new THREE.RingGeometry(0.16, 0.22, 32),
+        new THREE.MeshBasicMaterial({ color: '#5fd3c7', transparent: true, opacity: 0, depthWrite: false }),
+    );
+    marker.rotation.x = -Math.PI / 2;
+    marker.position.y = 0.02;
+    scene.add(marker);
+
+    const view = {
+        yaw: 0.38,
+        pitch: 0.6,
+        distance: 6.4,
+        target: new THREE.Vector3(me.position.x, 1.1, me.position.z),
+        focus: 0,
+        shot: null,          // what the camera moves in on: the monitor or the TV
+    };
+    const deskShot = { centre: room.desk.screenCentre, normal: room.desk.screenNormal, size: room.desk.screenSize };
+
+    let mode = 'explore';
+    const setMode = (next) => {
+        if (mode === next) return;
+        mode = next;
+        onMode(next);
+    };
+
+    // --- Input -----------------------------------------------------------------------------------------
+    const held = {};
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const computer = {
+        id: 'computer', targets: room.desk.targets, standPoint: room.desk.standPoint, standYaw: room.desk.standYaw,
+        anchor: room.desk.promptAnchor, label: () => 'Use computer',
+    };
+    const things = [computer, ...room.interactions];
+    const thingById = Object.fromEntries(things.map((thing) => [thing.id, thing]));
+    for (const target of computer.targets) target.userData.interaction = 'computer';
+    const interactables = things.flatMap((thing) => thing.targets);
+    const roaming = () => mode === 'explore' || mode === 'approach' || mode === 'sit';
+    // What a click on the scene landed on, if it's something to use
+    const thingHit = () => {
+        const hit = raycaster.intersectObjects(interactables, false)[0];
+        return hit ? thingById[hit.object.userData.interaction] : null;
+    };
+    const clickables = [];
+    room.root.traverse((object) => {
+        if (object.isMesh && !object.userData.isOutline) clickables.push(object);
+    });
+    let drag = null;
+
+    // Raycasts don't care about visibility; clicks should
+    const isShown = (object) => {
+        for (let node = object; node; node = node.parent) if (!node.visible) return false;
+        return true;
+    };
+
+    const nearDesk = () => distanceToBox(me.position, room.desk.collider) < NEAR_DESK + PLAYER_RADIUS;
+
+    // The closest thing I'm standing by, to offer in the prompt
+    function nearestThing() {
+        let best = null;
+        let bestDistance = Infinity;
+        for (const thing of things) {
+            const distance = Math.hypot(thing.standPoint.x - me.position.x, thing.standPoint.z - me.position.z);
+            const inReach = thing === computer ? nearDesk() : distance < NEAR_THING;
+            if (inReach && distance < bestDistance) {
+                best = thing;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    function walkTo(point, then = null) {
+        me.goal = { point: new THREE.Vector3(point.x, 0, point.z), then, stuck: 0 };
+        if (!then) {
+            marker.position.set(point.x, 0.02, point.z);
+            marker.material.opacity = 0.9;
+        }
+    }
+
+    function standUp() {
+        if (mode === 'sit' && me.seat && me.seat.t === 1) me.seat.rising = true;
+    }
+
+    // From the sofa: the camera moves in on the TV and the game takes the controls
+    function play() {
+        if (mode !== 'sit' || !me.seat || me.seat.t < 1) return;
+        me.playAfterSit = false;
+        view.shot = room.tv;
+        setMode('tvfocus');
+    }
+
+    const nearestSeat = () => room.interactions
+        .filter((thing) => thing.kind === 'seat')
+        .reduce((best, seat) => (!best || seat.standPoint.distanceTo(me.position) < best.standPoint.distanceTo(me.position) ? seat : best), null);
+
+    // Walk over to a thing (the nearest one if none is given) and use it when I get there
+    function interact(thing = nearestThing()) {
+        if (mode === 'sit') {
+            play();
+            return;
+        }
+        if (!thing || (mode !== 'explore' && mode !== 'approach')) return;
+        setMode('approach');
+        // The Xbox is played from the sofa: go and sit down first
+        me.playAfterSit = thing.kind === 'tv';
+        const target = thing.kind === 'tv' ? nearestSeat() : thing;
+        walkTo(target.standPoint, target.id);
+    }
+
+    function arrive(thing) {
+        if (thing === computer) {
+            view.shot = deskShot;
+            setMode('focus');
+        } else if (thing.kind === 'seat') {
+            me.seat = { seat: thing, t: 0, rising: false };
+            setMode('sit');
+        } else {
+            thing.act();
+            setMode('explore');
+        }
+    }
+
+    function leave() {
+        if (mode === 'desk' || mode === 'focus') setMode('leave');
+        if (mode === 'play' || mode === 'tvfocus') setMode('tvleave');
+    }
+
+    function aim(event) {
+        const rect = canvas.getBoundingClientRect();
+        pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+        raycaster.setFromCamera(pointer, camera);
+    }
+
+    function onPointerDown(event) {
+        if (event.button !== 0 && event.pointerType === 'mouse') return;
+        if (mode === 'play') {
+            // Where on the TV it landed, in the TV's pixels
+            aim(event);
+            const hit = raycaster.intersectObject(room.tv.targets[0], false)[0];
+            if (hit?.uv) game.tap(hit.uv.x * TV_SIZE.width, (1 - hit.uv.y) * TV_SIZE.height);
+            return;
+        }
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+        canvas.setPointerCapture?.(event.pointerId);
+    }
+
+    function onPointerMove(event) {
+        if (drag && drag.id === event.pointerId) {
+            const dx = event.clientX - drag.x;
+            const dy = event.clientY - drag.y;
+            if (!drag.moved && Math.hypot(dx, dy) > 6) drag.moved = true;
+            if (drag.moved && roaming()) {
+                view.yaw -= dx * 0.006;
+                view.pitch = THREE.MathUtils.clamp(view.pitch + dy * 0.004, ...PITCH_RANGE);
+                drag.x = event.clientX;
+                drag.y = event.clientY;
+            }
+            return;
+        }
+        if (!roaming()) {
+            canvas.style.cursor = '';
+            return;
+        }
+        aim(event);
+        canvas.style.cursor = thingHit() ? 'pointer' : '';
+    }
+
+    function onPointerUp(event) {
+        if (!drag || drag.id !== event.pointerId) return;
+        const clicked = !drag.moved;
+        drag = null;
+        if (!clicked || !roaming()) return;
+        aim(event);
+        if (mode === 'sit') {
+            if (thingHit()?.kind === 'tv') play();
+            else standUp();
+            return;
+        }
+        const thing = thingHit();
+        if (thing) {
+            interact(thing);
+            return;
+        }
+        const hit = raycaster.intersectObjects(clickables, false).find((entry) => isShown(entry.object));
+        if (hit) {
+            setMode('explore');
+            walkTo(hit.point);
+        }
+    }
+
+    function onWheel(event) {
+        if (!roaming()) return;
+        event.preventDefault();
+        view.distance = THREE.MathUtils.clamp(view.distance * (1 + Math.sign(event.deltaY) * 0.1), ...DISTANCE_RANGE);
+    }
+
+    function onKeyDown(event) {
+        if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable="true"]')) return;
+        if (mode === 'play') {
+            const action = PAD[event.code];
+            if (!action) return;
+            event.preventDefault();
+            if (game.press(action) === 'exit') leave();
+            return;
+        }
+        if (!roaming()) return;
+        const name = KEYS[event.code];
+        if (mode === 'sit') {
+            if (name) standUp();
+            else if (event.code === 'KeyE' || event.code === 'Enter') play();
+            else return;
+            event.preventDefault();
+            return;
+        }
+        if (name) {
+            held[name] = true;
+            event.preventDefault();
+            if (mode === 'approach') setMode('explore');
+            me.goal = null;
+            return;
+        }
+        if ((event.code === 'KeyE' || event.code === 'Enter') && nearestThing()) {
+            event.preventDefault();
+            interact();
+        }
+    }
+
+    function onKeyUp(event) {
+        const name = KEYS[event.code];
+        if (name) held[name] = false;
+    }
+
+    const releaseKeys = () => Object.keys(held).forEach((name) => { held[name] = false; });
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseKeys);
+
+    // --- Layout ----------------------------------------------------------------------------------------
+    function resize() {
+        const { clientWidth, clientHeight } = canvas.parentElement ?? canvas;
+        if (!clientWidth || !clientHeight) return;
+        renderer.setSize(clientWidth, clientHeight, false);
+        camera.aspect = clientWidth / clientHeight;
+        camera.fov = viewFov(camera.aspect);
+        camera.updateProjectionMatrix();
+    }
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(canvas.parentElement ?? canvas);
+    resize();
+
+    // --- Frame -----------------------------------------------------------------------------------------
+    const followPosition = new THREE.Vector3();
+    const followTarget = new THREE.Vector3();
+    const shotPosition = new THREE.Vector3();
+    const look = new THREE.Vector3();
+    const projected = new THREE.Vector3();
+    const sightLines = [new THREE.Vector3(), new THREE.Vector3()];
+    let last = performance.now();
+    let promptShown = null;
+
+    function moveMe(dt) {
+        let direction = null;
+        if (mode === 'explore' || mode === 'approach') {
+            direction = inputDirection(held, view.yaw);
+            if (direction) me.goal = null;
+        }
+
+        if (!direction && me.goal) {
+            const to = directionTo(me.position, me.goal.point);
+            const arriveAt = me.goal.then ? 0.06 : 0.12;
+            if (to.distance <= arriveAt) {
+                const then = me.goal.then;
+                me.goal = null;
+                if (then) me.arrivedAt = then;
+            } else {
+                direction = to;
+            }
+        }
+
+        const wanted = direction ? WALK_SPEED : 0;
+        me.speed = approach(me.speed, wanted, direction ? 9 : 12, dt);
+        if (direction) {
+            // Slow into a goal so he doesn't overshoot it
+            const step = me.goal ? Math.min(me.speed * dt, directionTo(me.position, me.goal.point).distance) : me.speed * dt;
+            const before = me.position.clone();
+            const next = resolveCollisions(
+                { x: me.position.x + direction.x * step, z: me.position.z + direction.z * step },
+                PLAYER_RADIUS, room.colliders, room.bounds,
+            );
+            me.position.set(next.x, 0, next.z);
+            me.yaw = turnTowards(me.yaw, yawOf(direction), dt * 11);
+            // Walking into furniture: give up on the goal after a moment rather than moonwalking forever
+            if (me.goal && before.distanceTo(me.position) < step * 0.25) {
+                me.goal.stuck += dt;
+                if (me.goal.stuck > 0.4) {
+                    const then = thingById[me.goal.then];
+                    if (then && nearestThing() === then) me.arrivedAt = then.id;
+                    me.goal = null;
+                }
+            }
+        }
+
+        // Got there: face the thing, then use it
+        const arrived = me.arrivedAt && thingById[me.arrivedAt];
+        if (arrived) {
+            me.yaw = turnTowards(me.yaw, arrived.standYaw, dt * 8);
+            if (Math.abs(wrapAngle(me.yaw - arrived.standYaw)) < 0.02) {
+                me.arrivedAt = null;
+                if (mode === 'approach') arrive(arrived);
+            }
+        }
+        if (mode !== 'approach' && me.arrivedAt) me.arrivedAt = null;
+
+        // On the sofa: back up onto the cushion as he sits, and step off it again getting up
+        let sitting = 0;
+        if (me.seat) {
+            const { seat } = me.seat;
+            me.seat.t = me.seat.rising ? Math.max(0, me.seat.t - dt / SIT_SECONDS) : Math.min(1, me.seat.t + dt / SIT_SECONDS);
+            sitting = easeInOutCubic(me.seat.t);
+            me.position.lerpVectors(seat.standPoint, seat.seatPoint, easeInOutCubic(Math.min(1, me.seat.t * 1.6)));
+            me.yaw = seat.standYaw;
+            if (me.seat.rising && me.seat.t === 0) {
+                me.seat = null;
+                setMode('explore');
+            } else if (me.seat.t === 1 && me.playAfterSit) {
+                play();
+            }
+        }
+
+        player.object.position.copy(me.position);
+        player.object.rotation.y = me.yaw;
+        player.update(dt, direction ? me.speed : 0, sitting);
+    }
+
+    function moveCamera(dt) {
+        const smoothing = 1 - Math.exp(-dt * 7);
+        view.target.lerp(followTarget.set(me.position.x, 1.15, me.position.z), smoothing);
+        const flat = Math.cos(view.pitch) * view.distance;
+        followPosition.set(
+            view.target.x + Math.sin(view.yaw) * flat,
+            view.target.y + Math.sin(view.pitch) * view.distance,
+            view.target.z + Math.cos(view.yaw) * flat,
+        );
+
+        if (mode === 'focus' || mode === 'tvfocus') view.focus = Math.min(1, view.focus + dt / FOCUS_SECONDS);
+        if (mode === 'leave' || mode === 'tvleave') view.focus = Math.max(0, view.focus - dt / FOCUS_SECONDS);
+        if (mode === 'focus' && view.focus >= 1) setMode('desk');
+        if (mode === 'leave' && view.focus <= 0) setMode('explore');
+        if (mode === 'tvfocus' && view.focus >= 1) setMode('play');
+        if (mode === 'tvleave' && view.focus <= 0) setMode('sit');
+
+        const shot = view.shot ?? deskShot;
+        const distance = fitDistance(shot.size.width, shot.size.height, camera.fov, camera.aspect);
+        shotPosition.copy(shot.centre).addScaledVector(shot.normal, distance);
+        const t = easeInOutCubic(view.focus);
+        camera.position.lerpVectors(followPosition, shotPosition, t);
+        look.lerpVectors(view.target, shot.centre, t);
+        camera.lookAt(look);
+        // The renderer only refreshes this when it draws; the prompt and the desk overlay are placed from it
+        // before that, so without this they trail the camera by a frame and swim whenever it moves
+        camera.updateMatrixWorld();
+
+        // He'd fill the lens as it passes his head
+        player.object.visible = t < 0.45;
+    }
+
+    function updatePrompt() {
+        let thing = null;
+        let label = null;
+        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.rising && !me.playAfterSit) {
+            thing = me.seat.seat;
+            label = 'Play Xbox';
+        } else if ((mode === 'explore' || mode === 'approach') && !me.goal) {
+            thing = nearestThing();
+            label = thing?.label();
+        }
+        if (thing) projected.copy(thing.anchor).project(camera);
+        // Not over something you can't see: a wall that's dropped, a prop hidden from view, or behind the camera
+        const seen = thing && projected.z < 1 && thing.targets.some((target) => isShown(target) && target.layers.test(camera.layers));
+        if (seen) {
+            const rect = canvas.getBoundingClientRect();
+            // Whole pixels, so the label doesn't shimmer as the camera eases
+            onPrompt({
+                visible: true,
+                label,
+                x: Math.round((projected.x * 0.5 + 0.5) * rect.width),
+                y: Math.round((-projected.y * 0.5 + 0.5) * rect.height),
+            });
+            promptShown = true;
+        } else if (promptShown !== false) {
+            onPrompt({ visible: false });
+            promptShown = false;
+        }
+    }
+
+    // The monitor glass in CSS pixels, for laying the real desktop over it
+    const corner = new THREE.Vector3();
+    let lastRect = null;
+    function reportScreenRect() {
+        if (mode !== 'desk') {
+            lastRect = null;
+            return;
+        }
+        const { screenCentre, glassSize } = room.desk;
+        const rect = canvas.getBoundingClientRect();
+        corner.set(screenCentre.x - glassSize.width / 2, screenCentre.y + glassSize.height / 2, screenCentre.z).project(camera);
+        const left = (corner.x * 0.5 + 0.5) * rect.width;
+        const top = (-corner.y * 0.5 + 0.5) * rect.height;
+        corner.set(screenCentre.x + glassSize.width / 2, screenCentre.y - glassSize.height / 2, screenCentre.z).project(camera);
+        const next = { x: left, y: top, width: (corner.x * 0.5 + 0.5) * rect.width - left, height: (-corner.y * 0.5 + 0.5) * rect.height - top };
+        if (lastRect && Object.keys(next).every((key) => Math.abs(next[key] - lastRect[key]) < 0.5)) return;
+        lastRect = next;
+        onScreenRect(next);
+    }
+
+    // Speakers thump to Feel Good Inc. when it's on
+    let analysis = null;
+    let analysisRequested = false;
+    function pulseSpeakers(desktop) {
+        const playing = desktop?.music?.playing;
+        if (playing && !analysisRequested) {
+            analysisRequested = true;
+            loadAnalysis().then((loaded) => { analysis = loaded; }).catch(() => { analysisRequested = false; });
+        }
+        const beat = playing && analysis ? pulseAt(analysis, desktop.getPlaybackTime()).beat : 0;
+        for (const speaker of room.desk.speakers) speaker.scale.setScalar(1 + beat * 0.08);
+    }
+
+    function frame() {
+        const now = performance.now();
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        moveMe(dt);
+        moveCamera(dt);
+        updateWalls(room.walls, camera.position, dt);
+        room.blind.update(dt);
+        game.update(dt, mode === 'play');
+        sightLines[0].set(me.position.x, 1.6, me.position.z);
+        sightLines[1].set(me.position.x, 0.9, me.position.z);
+        updateOccluders(room.occluders, camera.position, view.focus > 0 ? [] : sightLines);
+        marker.material.opacity = Math.max(0, marker.material.opacity - dt * 1.2);
+        marker.scale.setScalar(1 + (0.9 - marker.material.opacity) * 0.6);
+        const desktop = getDesktop();
+        screen.update(now, desktop);
+        pulseSpeakers(desktop);
+        reportScreenRect();
+        updatePrompt();
+        renderer.render(scene, camera);
+    }
+    renderer.setAnimationLoop(frame);
+    onMode(mode);
+
+    return {
+        interact: () => interact(),
+        // A picture of the desktop as I left it, for the monitor to keep showing
+        setScreenImage: (image) => screen.show(image),
+        leave,
+        dispose() {
+            renderer.setAnimationLoop(null);
+            resizeObserver.disconnect();
+            canvas.removeEventListener('pointerdown', onPointerDown);
+            canvas.removeEventListener('pointermove', onPointerMove);
+            canvas.removeEventListener('pointerup', onPointerUp);
+            canvas.removeEventListener('pointercancel', onPointerUp);
+            canvas.removeEventListener('wheel', onWheel);
+            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('keyup', onKeyUp);
+            window.removeEventListener('blur', releaseKeys);
+            player.dispose();
+            screen.dispose();
+            game.dispose();
+            room.ink.dispose();
+            disposeObject(scene);
+            gradientMap.dispose();
+            renderer.dispose();
+        },
+    };
+}

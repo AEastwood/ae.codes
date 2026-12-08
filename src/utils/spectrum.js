@@ -134,6 +134,7 @@ export function analyseSpectrum(spectrum) {
     const beats = buildBeats(spectrum, frames);
     const { energy, intensity } = buildIntensity(spectrum, frames);
     return {
+        spectrum,
         loudness: buildLoudness(spectrum),
         intensity,
         beats,

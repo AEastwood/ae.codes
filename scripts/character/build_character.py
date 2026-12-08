@@ -7,7 +7,8 @@ Everything is generated from code: meshes, rig, face shape keys and beat-locked 
 Output contract (the stage depends on these names):
   meshes   Body (static shapes), Head (morph targets: mouthOpen, mouthRound, mouthWide, blink)
   bones    root > hips > spine > chest > neck > head, shoulder/upperarm/forearm/hand _L/_R, thigh/shin/foot _L/_R
-  clips    Idle, Groove, Sing, Hype (exactly one bar at 139.1025 BPM, hits on every beat), DropJump (one-shot 1.3 s)
+  clips    Idle, Groove, Sing, Hype (exactly one bar at 139.1025 BPM, hits on every beat), DropJump (one-shot 1.3 s),
+           Walk (in place, one 1.05 s cycle covering WALK_STRIDE), Stand (relaxed 4 s breathing loop, empty hands)
 """
 import bpy, math, os, sys
 from mathutils import Vector as V, Matrix as M, Euler
@@ -17,6 +18,7 @@ ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = ARGS[ARGS.index('--out') + 1] if '--out' in ARGS else os.path.join(ROOT, 'scripts', 'character', 'build', 'adam-gorillaz.glb')
 PREVIEW = ARGS[ARGS.index('--preview') + 1] if '--preview' in ARGS else None
+ROOM = '--room' in ARGS     # the bedroom build: no mic, both hands open, only the off-stage clips (Walk, Stand, Sit)
 
 BPM = 139.1025
 BEAT = 60 / BPM
@@ -1023,7 +1025,7 @@ def build_hand(BODY, s, q):
     HS = 1.25                                      # Hewlett hands are oversized
     L = lambda a, t, n: W + (f * a + th * t + palm * n) * HS
     hb = f'hand_{s}'
-    fist = s == 'R'
+    fist = s == 'R' and not ROOM
     BODY.add(blob(L(0.047, 0.002, 0.0), (0.048 * HS, 0.044 * HS, 0.018 * HS), M((f, th, f.cross(th))).transposed(), e=0.72, seg=20, rings=14),
              'Skin', hb, hull=0.0028)
     knuckles = [(0.031, 0.079, 0.0094), (0.011, 0.086, 0.0098), (-0.010, 0.081, 0.0094), (-0.029, 0.066, 0.0085)]
@@ -1035,7 +1037,8 @@ def build_hand(BODY, s, q):
         d = (f * math.cos(math.radians(spread)) + th * math.sin(math.radians(spread))).normalized()
         pts = [p - d * 0.012 * HS, p]
         for seg_len, curl in zip((0.42, 0.33, 0.25), (c1, c2, c3)):
-            d = (M.Rotation(math.radians(curl), 3, d.cross(palm).normalized() * -1) @ d).normalized()
+            # open fingers curl in towards the palm (the gig fist keeps the axis its mic grip was built around)
+            d = (M.Rotation(math.radians(curl), 3, d.cross(palm).normalized() * (-1 if fist else 1)) @ d).normalized()
             pts.append(pts[-1] + d * ln * seg_len * HS)
         pts = [W + (p_ - W) * 1.0 for p_ in pts]
         BODY.add(tube(pts, [x * HS for x in (r, r, r * 0.97, r * 0.9, r * 0.82)], 8, up=palm, per=3), 'Skin', hb, hull=0.0022)
@@ -1145,7 +1148,7 @@ class Poser:
         for s, q in SJ.items():
             f, th, palm = hand_frame(s, q)
             self.hand_rest[s] = frame3(f, th)
-        self.mic_off = MIC['grille'] - SJ['R']['wrist']
+        self.mic_off = MIC['grille'] - SJ['R']['wrist'] if MIC else V((0, 0, 0))
 
     def solve(self, spec):
         P, out = {}, {}
@@ -1486,8 +1489,110 @@ def drop_jump(t):
     return s
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Off-stage clips for the room: empty hands at his sides, not locked to the song.
+# ---------------------------------------------------------------------------------------------------------------
+WALK_LEN = 1.05            # one full cycle (two steps)
+WALK_STRIDE = 1.1          # metres covered per cycle; the room moves him at WALK_STRIDE / WALK_LEN
+STAND_LEN = 4.0
+STANCE = 0.6               # share of the cycle each foot is planted
+
+
+def empty_hands(s, l_w, r_w, l_f=(0.05, -0.25, -1), r_f=(-0.05, -0.25, -1)):
+    s['hand_L'] = dict(space='chest', w=l_w, f=l_f, th=(0.15, -1, 0.1), pole=(0.4, 1, -0.3))
+    s['hand_R'] = dict(space='chest', w=r_w, f=r_f, th=(-0.15, -1, 0.1), pole=(-0.4, 1, -0.3))
+
+
+def walk_foot(q, side):
+    """Ball of one foot over the cycle: planted and sliding back, then a lifted swing forward with a heel-strike roll."""
+    q = wrap(q)
+    sg = SIDE[side]
+    half = WALK_STRIDE * STANCE / 2
+    if q < STANCE:
+        u = q / STANCE
+        y = BALL_Y + lerp(-half, half, u)
+        pitch = -10 * (1 - smooth(0.0, 0.18, u)) + 32 * smooth(0.62, 1.0, u)   # toes up on contact, heel up to push off
+        lift = 0.0
+    else:
+        u = (q - STANCE) / (1 - STANCE)
+        y = BALL_Y + lerp(half, -half, smooth(0.0, 1.0, u))
+        pitch = lerp(32, -10, smooth(0.0, 0.85, u))
+        lift = 0.085 * math.sin(math.pi * u) ** 0.9
+    lift += 0.17 * max(0.0, math.sin(math.radians(-pitch)))                     # rolling on the heel keeps it above the floor
+    return dict(ball=(0.112 * sg, y, lift), yaw=6 * sg, pitch=pitch)
+
+
+def walk(t):
+    p = t / WALK_LEN
+    w = 2 * math.pi * p
+    s = stand()
+    dip = math.cos(2 * w)                                  # +1 at each heel strike (double support), -1 mid-stance
+    s['hips_off'] = (0.016 * math.sin(w), -0.06, -0.048 - 0.018 * dip)
+    s['hips'] = (-10, 2.5 * math.sin(w), 7 * math.cos(w))                 # pelvis swings round with the forward leg
+    s['spine'] = (6 + 1.5 * dip, -1.5 * math.sin(w), -3 * math.cos(w))
+    s['chest'] = (17 + 1.5 * dip, -1.5 * math.sin(w - 0.3), -6 * math.cos(w - 0.2))   # shoulders counter the hips
+    s['neck'] = (24 - 1.5 * dip, 0, 2 * math.cos(w))
+    s['head'] = (-29 + 3 * math.cos(2 * w - 0.6), 2 * math.sin(w), 2 * math.cos(w))
+    s['sh_L'] = (-2, 6 + 4 * math.cos(w - math.pi - 0.3))
+    s['sh_R'] = (-2, 6 + 4 * math.cos(w - 0.3))
+    # each arm swings with the opposite leg; forward is -y
+    al = math.cos(w - math.pi - 0.35)
+    ar = math.cos(w - 0.35)
+    empty_hands(s, (0.21, -0.02 - 0.15 * al, 0.84 + 0.035 * max(0.0, al) ** 2),
+                (-0.21, -0.02 - 0.15 * ar, 0.84 + 0.035 * max(0.0, ar) ** 2),
+                (0.05, -0.25 - 0.35 * al, -1), (-0.05, -0.25 - 0.35 * ar, -1))
+    s['foot_L'] = walk_foot(p, 'L')
+    s['foot_R'] = walk_foot(p + 0.5, 'R')
+    return s
+
+
+def stand_idle(t):
+    """Relaxed breathing loop with a slow look around."""
+    b = 2 * math.pi * t / STAND_LEN
+    s = stand()
+    breath = math.sin(2 * b)
+    s['hips_off'] = (0.010 * math.sin(b), -0.055, -0.022 - 0.004 * breath)
+    s['hips'] = (-12, 1.5 * math.sin(b), 2 * math.sin(b - 0.5))
+    s['spine'] = (3 + 0.8 * breath, -0.8 * math.sin(b), 0)
+    s['chest'] = (17 - 1.4 * breath, 0, -1.5 * math.sin(b - 0.7))
+    s['neck'] = (24, 0, 3 * math.sin(b - 1.0))
+    s['head'] = (-29 + 1.5 * math.sin(2 * b - 0.8), 1.5 * math.sin(b), 9 * math.sin(b - 1.3))
+    s['sh_L'] = (-3 + 1.5 * breath, 8)
+    s['sh_R'] = (-3 + 1.5 * breath, 8)
+    empty_hands(s, (0.20, -0.03 + 0.008 * math.sin(b), 0.83 + 0.006 * breath),
+                (-0.20, -0.03 - 0.008 * math.sin(b), 0.83 + 0.006 * breath))
+    s['foot_L'] = dict(ball=(0.125, BALL_Y + 0.01, 0), yaw=12, pitch=0)
+    s['foot_R'] = dict(ball=(-0.125, BALL_Y + 0.025, 0), yaw=-12, pitch=0)
+    return s
+
+
+SIT_HEIGHT = 0.58          # hip joint height on the room's sofa (cushion top 0.51 plus the thigh)
+
+
+def sit(t):
+    """Slumped on the sofa: hips on the cushion, feet planted ahead, hands on his knees, slow breathing."""
+    b = 2 * math.pi * t / STAND_LEN
+    s = stand()
+    breath = math.sin(2 * b)
+    s['hips_off'] = (0, 0.02, SIT_HEIGHT - 1.0)
+    s['hips'] = (-28, 0, 0)                                   # pelvis rolled back into the cushion
+    s['spine'] = (8 + 0.8 * breath, 0, 0)
+    s['chest'] = (14 - 1.4 * breath, 0, 0)
+    s['neck'] = (22, 0, 2 * math.sin(b - 1.0))
+    s['head'] = (-20 + 1.5 * math.sin(2 * b - 0.8), 0, 8 * math.sin(b - 1.3))
+    s['sh_L'] = (-3 + 1.5 * breath, 4)
+    s['sh_R'] = (-3 + 1.5 * breath, 4)
+    s['hand_L'] = dict(space='world', w=(0.19, -0.36, 0.66), f=(0.1, -1, -0.5), th=(-1, 0, 0.1), pole=(0.6, 1, -0.2))
+    s['hand_R'] = dict(space='world', w=(-0.19, -0.36, 0.66), f=(-0.1, -1, -0.5), th=(1, 0, 0.1), pole=(-0.6, 1, -0.2))
+    s['foot_L'] = dict(ball=(0.15, -0.52, 0), yaw=8, pitch=0)
+    s['foot_R'] = dict(ball=(-0.15, -0.52, 0), yaw=-8, pitch=0)
+    return s
+
+
 CLIPS = [('Idle', idle, BAR, 64), ('Groove', groove, BAR, 64), ('Sing', sing, BAR, 64), ('Hype', hype, BAR, 96),
-         ('DropJump', drop_jump, DROP_LEN, 78)]
+         ('DropJump', drop_jump, DROP_LEN, 78), ('Walk', walk, WALK_LEN, 64), ('Stand', stand_idle, STAND_LEN, 96)]
+if ROOM:
+    CLIPS = [('Walk', walk, WALK_LEN, 64), ('Stand', stand_idle, STAND_LEN, 96), ('Sit', sit, STAND_LEN, 48)]
 
 
 def bake_clips(rig, poser):
@@ -1642,7 +1747,7 @@ def previews(rig, head, actions, outdir):
         return V((tgt.x + math.sin(a) * dist, tgt.y - math.cos(a) * dist, tgt.z + h))
 
     # "rest" views show the idle slouch at the downbeat (the bind pose is a straight T-less A-pose for skinning)
-    ad.action = actions['Idle']
+    ad.action = actions.get('Idle') or actions['Stand']
     sc.frame_set(0)
     for nm, ang in (('rest_front', 0), ('rest_34', 35), ('rest_side', 90), ('rest_back', 180)):
         look(cam, at(ang, 6.2, target, 0.1), target)
@@ -1657,7 +1762,7 @@ def previews(rig, head, actions, outdir):
     ref = os.path.join(os.path.dirname(os.path.normpath(outdir)), 'gorillaz-ref', 'ref2.png')
     portrait = os.path.join(os.path.dirname(os.path.normpath(outdir)), 'images', 'me-gorillaz.png')
     # face close-ups with each key at 1 (and the combos the stage uses), head in the idle pose
-    ad.action = actions['Idle']
+    ad.action = actions.get('Idle') or actions['Stand']
     sc.frame_set(0)
     hm = rig.pose.bones['head'].matrix @ rig.data.bones['head'].matrix_local.inverted()
     face = hm @ (HC + V((0, 0, -0.02)))
