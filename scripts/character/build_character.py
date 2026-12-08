@@ -1626,8 +1626,10 @@ def guitar(t, strum=0.0, fret=0.0):
     s['sh_R'] = (2 + 1.2 * breath, 4)
     s['hand_R'] = dict(space='world', w=guitar_vec((lerp(-0.17, -0.07, strum), GUITAR_HOLE - 0.05, 0.10)),
                        f=guitar_vec((1, 0, -0.35), False), th=guitar_vec((0.1, 1, 0.4), False), pole=(-0.9, 0.7, -0.2))
-    s['hand_L'] = dict(space='world', w=guitar_vec((0.075, lerp(*GUITAR_FRETS, fret), -0.055)),
-                       f=guitar_vec((-0.75, 0, 0.65), False), th=guitar_vec((-0.6, 0.5, -0.3), False), pole=(0.5, 0.5, -1))
+    # Left hand on the fretboard: wrist under the neck, fingers laid across the front of it just clear of the
+    # strings (which are at z 0.04; the neck is 0.055 across), palm towards the neck
+    s['hand_L'] = dict(space='world', w=guitar_vec((0.10, lerp(*GUITAR_FRETS, fret), 0.07)),
+                       f=guitar_vec((-1, 0, -0.05), False), th=guitar_vec((0, 1, 0), False), pole=(0.5, 0.5, -1))
     s['foot_L'] = dict(ball=(0.16, BALL_Y + 0.01, 0), yaw=16, pitch=0)
     s['foot_R'] = dict(ball=(-0.15, BALL_Y + 0.03, 0), yaw=-14, pitch=0)
     return s

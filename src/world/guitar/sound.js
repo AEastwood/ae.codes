@@ -70,6 +70,58 @@ export function createGuitarSound() {
         return buffers.get(key);
     }
 
+    let noise = null;
+    const noiseBuffer = () => {
+        if (!noise) {
+            noise = context.createBuffer(1, context.sampleRate * 0.4, context.sampleRate);
+            const data = noise.getChannelData(0);
+            for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+        }
+        return noise;
+    };
+
+    // A decaying burst through a gain, from `at`
+    function envelope(at, level, seconds) {
+        const gain = context.createGain();
+        gain.gain.setValueAtTime(level, at);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + seconds);
+        gain.connect(output);
+        return gain;
+    }
+
+    function hiss(at, seconds, filterType, frequency, level) {
+        const source = context.createBufferSource();
+        source.buffer = noiseBuffer();
+        const filter = context.createBiquadFilter();
+        filter.type = filterType;
+        filter.frequency.value = frequency;
+        source.connect(filter).connect(envelope(at, level, seconds));
+        source.start(at);
+        source.stop(at + seconds);
+    }
+
+    function tone(at, from, to, seconds, level, type = 'sine') {
+        const oscillator = context.createOscillator();
+        oscillator.type = type;
+        oscillator.frequency.setValueAtTime(from, at);
+        oscillator.frequency.exponentialRampToValueAtTime(to, at + seconds);
+        oscillator.connect(envelope(at, level, seconds));
+        oscillator.start(at);
+        oscillator.stop(at + seconds);
+    }
+
+    // The backing kit, and the count-in's click
+    const DRUMS = {
+        kick: (at) => tone(at, 130, 42, 0.32, 1.1),
+        snare: (at) => {
+            hiss(at, 0.18, 'bandpass', 1900, 0.55);
+            tone(at, 230, 160, 0.1, 0.35, 'triangle');
+        },
+        hat: (at) => hiss(at, 0.045, 'highpass', 7500, 0.22),
+        click: (at) => tone(at, 1800, 1700, 0.04, 0.25, 'square'),
+        accent: (at) => tone(at, 2400, 2300, 0.05, 0.3, 'square'),
+    };
+
     // Quickly quiet a voice still ringing, like a hand on the strings
     function damp(voice, at) {
         voice.gain.gain.cancelScheduledValues(at);
@@ -106,6 +158,13 @@ export function createGuitarSound() {
                 };
             });
             while (voices.length > MAX_VOICES) damp(voices.shift(), now);
+        },
+        // One hit of the backing kit (kick, snare, hat) or the count-in (click, accent), now
+        drum(kind) {
+            const audio = ready();
+            if (!audio || !DRUMS[kind]) return;
+            if (audio.state === 'suspended') audio.resume();
+            DRUMS[kind](audio.currentTime + 0.005);
         },
         dispose() {
             voices.length = 0;

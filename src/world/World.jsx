@@ -48,6 +48,15 @@ export default function World() {
     const [touch] = useState(isCoarsePointer);
     // The guitar: notes or chords, and the last key played (a fresh object each time, to light it up)
     const [guitar, setGuitar] = useState({ style: 'notes', lastKey: null });
+    // Who wants to hear each key as it's played, straight from the engine (the play-along)
+    const guitarListeners = useRef(new Set());
+    const listenToGuitar = useCallback((listener) => {
+        guitarListeners.current.add(listener);
+        return () => guitarListeners.current.delete(listener);
+    }, []);
+    const pluck = useCallback((key) => engineRef.current?.pluck(key), []);
+    const setGuitarStyle = useCallback((style) => engineRef.current?.setGuitarStyle(style), []);
+    const drum = useCallback((kind) => engineRef.current?.drum(kind), []);
 
     useEffect(() => {
         const onResize = () => setCompact(isCompact());
@@ -72,10 +81,14 @@ export default function World() {
                 onMode: (next) => !cancelled && setMode(next),
                 onScreenRect: (rect) => !cancelled && setScreenRect(rect),
                 getDesktop: () => desktopRef.current,
-                onGuitar: ({ style, key }) => !cancelled && setGuitar((was) => ({
-                    style,
-                    lastKey: key ? { key, count: (was.lastKey?.count ?? 0) + 1 } : null,
-                })),
+                onGuitar: ({ style, key, time }) => {
+                    if (cancelled) return;
+                    if (key) guitarListeners.current.forEach((listener) => listener(key, time));
+                    setGuitar((was) => ({
+                        style,
+                        lastKey: key ? { key, count: (was.lastKey?.count ?? 0) + 1 } : null,
+                    }));
+                },
                 onPrompt: ({ visible, x, y, label }) => {
                     const element = promptRef.current;
                     if (!element) return;
@@ -161,7 +174,7 @@ export default function World() {
     const HINTS = {
         sit: touch ? 'Tap the TV to play · tap anywhere else to get up' : 'E to play Xbox · WASD to get up · drag to look',
         play: touch ? 'Tap the TV to choose · tap to jump in the game' : 'Arrows / WASD to move · Enter to select · Esc to go back',
-        guitar: touch ? 'Tap the keys to play' : '1-9 to play · Tab for notes or chords · Esc to put it down',
+        guitar: touch ? 'Tap the keys as the notes reach the line' : 'Hit 1-9 as the notes reach the line · Esc to put it down',
     };
     const hint = HINTS[mode] ?? (touch
         ? 'Tap to walk · drag to look around · tap the computer to use it'
@@ -202,8 +215,10 @@ export default function World() {
                     style={guitar.style}
                     lastKey={guitar.lastKey}
                     touch={touch}
-                    onPluck={(key) => engineRef.current?.pluck(key)}
-                    onStyle={(style) => engineRef.current?.setGuitarStyle(style)}
+                    listen={listenToGuitar}
+                    onPluck={pluck}
+                    onStyle={setGuitarStyle}
+                    onDrum={drum}
                 />
             )}
 

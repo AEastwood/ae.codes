@@ -462,3 +462,15 @@ svg {
         color: #0d0f1a;
     }
 }
+
+/* "Perfect!" / "Good" / "Miss" rising off the guitar highway's line */
+@keyframes guitar-judgement {
+    from {
+        opacity: 1;
+        transform: translateY(0) scale(1.15);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-24px) scale(1);
+    }
+}

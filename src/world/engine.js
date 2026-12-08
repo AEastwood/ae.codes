@@ -294,7 +294,7 @@ export async function createWorld({
         me.guitar.strumSize = chord ? 1 : 0.45;
         me.guitar.fretTo = sound.fret;
         guitarSound.play(sound.frequencies, { up: me.guitar.up });
-        onGuitar({ style: me.guitar.style, key });
+        onGuitar({ style: me.guitar.style, key, time: now });
     }
 
     function setGuitarStyle(style = STYLES[(STYLES.indexOf(me.guitar.style) + 1) % STYLES.length]) {
@@ -687,6 +687,8 @@ export async function createWorld({
         // The guitar's on-screen keys
         pluck,
         setGuitarStyle,
+        // A beat of the play-along's backing, or its count-in click
+        drum: (kind) => guitarSound.drum(kind),
         // A picture of the desktop as I left it, for the monitor to keep showing
         setScreenImage: (image) => screen.show(image),
         leave,
