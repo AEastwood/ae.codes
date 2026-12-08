@@ -54,12 +54,31 @@ export function readSongPackage(buffer, { level, bpm }) {
 
     const chart = text.decode(extract('notes.chart'));
     const resolution = Number(/^\s*Resolution\s*=\s*(\d+)/m.exec(chart)?.[1]);
-    const section = new RegExp(`\\[${level}Single\\]\\s*\\{([^}]*)\\}`).exec(chart)?.[1];
-    if (!resolution || !section) throw new Error('Missing five-lane chart');
+    if (!resolution) throw new Error('Missing chart resolution');
     // The packaged charts use one tempo and include the audio's silent count-in in their timestamps.
-    const notes = [...section.matchAll(/^\s*(\d+)\s*=\s*N\s+([0-4])\s+\d+\s*$/gm)]
-        .map(([, tick, lane]) => [Number(tick) / resolution - RECORDING_LEAD * bpm / 60, Number(lane) + 1]);
-    if (!notes.length) throw new Error('Empty five-lane chart');
+    const charts = {};
+    for (const difficulty of ['Easy', 'Medium', 'Hard', 'Expert']) {
+        const section = new RegExp(`\\[${difficulty}Single\\]\\s*\\{([^}]*)\\}`).exec(chart)?.[1] ?? '';
+        const notes = [...section.matchAll(/^\s*(\d+)\s*=\s*N\s+([0-4])\s+\d+\s*$/gm)]
+            .map(([, tick, lane]) => [Number(tick) / resolution - RECORDING_LEAD * bpm / 60, Number(lane) + 1]);
+        if (notes.length) charts[difficulty] = notes;
+    }
+    // Some packages repeat the same chart under several difficulty names.
+    const preferredChart = JSON.stringify(charts[level]);
+    const seen = new Set();
+    const playable = Object.fromEntries(Object.entries(charts).filter(([difficulty, notes]) => {
+        const signature = JSON.stringify(notes);
+        if (difficulty !== level && (signature === preferredChart || seen.has(signature))) return false;
+        seen.add(signature);
+        return true;
+    }));
+    const difficulties = Object.keys(playable);
+    if (!difficulties.length) throw new Error('Missing five-lane chart');
 
-    return { notes, audio: new Blob([extract('song.mp3')], { type: 'audio/mpeg' }) };
+    return {
+        charts: playable,
+        level: playable[level] ? level : difficulties[0],
+        audio: new Blob([extract('song.mp3')], { type: 'audio/mpeg' }),
+        artwork: files.has('album.jpg') ? new Blob([extract('album.jpg')], { type: 'image/jpeg' }) : null,
+    };
 }

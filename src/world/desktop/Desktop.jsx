@@ -7,10 +7,7 @@ import MusicApp from './MusicApp';
 import { TRACK } from './music';
 import TerminalApp from './TerminalApp';
 import Window, { AppTile } from './Window';
-import { APP_ORDER, APPS, frameOf, WALLPAPER_URL, ICON, iconPosition, initialWindows, TASKBAR, topWindow, windowsReducer } from './windows';
-
-// The photo over the old gradient, which shows while it loads
-const WALLPAPER = `url(${WALLPAPER_URL}) center / cover no-repeat, linear-gradient(135deg, #0f2a2e 0%, #2a1f4d 70%, #3a2550 100%)`;
+import { APP_ORDER, APPS, frameOf, ICON, iconPosition, initialWindows, START_MENU, TASKBAR, TASKBAR_COLOUR, topWindow, windowsReducer } from './windows';
 
 function Clock() {
     const [now, setNow] = useState(() => new Date());
@@ -26,7 +23,7 @@ function Clock() {
   music carry on; `snapshotRef` gets a plain description of it each render so the monitor in the room
   can draw the same thing.
 */
-export default function Desktop({ active, compact, scale = 1, links, onLeave, snapshotRef }) {
+export default function Desktop({ active, compact, scale = 1, scaleY = scale, taskbarLeft, taskbarRight, taskbarBackground, links, onLeave, snapshotRef }) {
     const [state, dispatch] = useReducer(windowsReducer, initialWindows);
     const [menuOpen, setMenuOpen] = useState(false);
     const [selected, setSelected] = useState(null);
@@ -98,10 +95,13 @@ export default function Desktop({ active, compact, scale = 1, links, onLeave, sn
         );
     };
 
+    const curved = active && !compact && taskbarLeft && taskbarRight;
+    const leftControls = curved ? { transform: taskbarLeft, transformOrigin: 'bottom left' } : undefined;
+    const rightControls = curved ? { transform: taskbarRight, transformOrigin: 'bottom right' } : undefined;
+
     return (
         <div
-            className="absolute inset-0 overflow-hidden font-sans text-gray-100 select-none"
-            style={{ background: WALLPAPER }}
+            className={`absolute inset-0 font-sans text-gray-100 select-none ${curved ? '' : 'overflow-hidden'}`}
             onPointerDown={(event) => {
                 if (!event.target.closest('[data-start]')) setMenuOpen(false);
                 if (event.target === event.currentTarget) setSelected(null);
@@ -127,14 +127,18 @@ export default function Desktop({ active, compact, scale = 1, links, onLeave, sn
                 })}
             </ul>
 
-            {state.windows.map((window) => (
-                <Window key={window.app} window={window} focused={top?.app === window.app} scale={compact ? 1 : scale} compact={compact} dispatch={dispatch}>
-                    {renderApp(window.app)}
-                </Window>
-            ))}
+            <div className="pointer-events-none absolute inset-0 z-10">
+                {state.windows.map((window) => (
+                    <Window key={window.app} window={window} focused={top?.app === window.app} scale={compact ? 1 : scale} scaleY={compact ? 1 : scaleY} compact={compact} dispatch={dispatch}>
+                        {renderApp(window.app)}
+                    </Window>
+                ))}
+            </div>
 
             {menuOpen && (
-                <div data-start className="absolute bottom-[50px] left-2 z-[9999] w-60 rounded-lg border border-white/10 bg-[#101716]/95 p-2 shadow-2xl">
+                <div data-start className="absolute z-40 rounded-lg border border-white/10 bg-[#101716]/95 p-2 shadow-2xl" style={{
+                    bottom: TASKBAR + 4, left: START_MENU.inset, width: START_MENU.width, ...leftControls,
+                }}>
                     <p className="px-2 py-1 text-lg">Adam Eastwood</p>
                     {APP_ORDER.map((app) => (
                         <button key={app} type="button" className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-white/10" onClick={() => open(app)}>
@@ -146,27 +150,31 @@ export default function Desktop({ active, compact, scale = 1, links, onLeave, sn
                 </div>
             )}
 
-            <footer className="absolute inset-x-0 bottom-0 z-[9998] flex items-center gap-1 bg-[#0b1012]/90 px-2 backdrop-blur" style={{ height: TASKBAR }}>
-                <button
-                    data-start
-                    type="button"
-                    aria-label="Start"
-                    aria-expanded={menuOpen}
-                    className="mr-1 flex h-9 items-center rounded-md bg-[#5fd3c7] px-3 font-mono text-sm font-bold text-[#0d0f1a] hover:brightness-110"
-                    onClick={() => setMenuOpen((value) => !value)}
-                >
-                    ae
-                </button>
-                {state.windows.map((window) => taskbarButton(window.app))}
-                <span className="flex-1" />
-                {(music.isPlaying || music.progress > 0) && (
-                    <button type="button" className="flex h-9 items-center gap-2 rounded-md px-2 text-xs hover:bg-white/10" onClick={music.togglePlayPause} aria-label={music.isPlaying ? 'Pause music' : 'Play music'}>
-                        <span className="text-[#ff6fae]">{music.isPlaying ? '❚❚' : '▶'}</span>
-                        {!compact && <span>{TRACK.title}</span>}
+            {curved && <div aria-hidden="true" className="absolute inset-x-0 z-20" style={{ ...taskbarBackground, backgroundColor: TASKBAR_COLOUR }} />}
+            <footer className={`absolute inset-x-0 bottom-0 z-30 flex justify-between ${curved ? 'pointer-events-none' : ''}`} style={{ height: TASKBAR, paddingInline: START_MENU.inset, backgroundColor: curved ? undefined : TASKBAR_COLOUR }}>
+                <div className="pointer-events-auto flex items-center gap-1" style={leftControls}>
+                    <button
+                        data-start
+                        type="button"
+                        aria-label="Start"
+                        aria-expanded={menuOpen}
+                        className="mr-1 flex h-9 items-center rounded-md bg-[#5fd3c7] px-3 font-mono text-sm font-bold text-[#0d0f1a] hover:brightness-110"
+                        onClick={() => setMenuOpen((value) => !value)}
+                    >
+                        ae
                     </button>
-                )}
-                {compact && <button type="button" className="h-9 rounded-md px-2 text-xs hover:bg-white/10" onClick={onLeave}>Leave</button>}
-                <Clock />
+                    {state.windows.map((window) => taskbarButton(window.app))}
+                </div>
+                <div className="pointer-events-auto flex items-center gap-1" style={rightControls}>
+                    {(music.isPlaying || music.progress > 0) && (
+                        <button type="button" className="flex h-9 items-center gap-2 rounded-md px-2 text-xs hover:bg-white/10" onClick={music.togglePlayPause} aria-label={music.isPlaying ? 'Pause music' : 'Play music'}>
+                            <span className="text-[#ff6fae]">{music.isPlaying ? '❚❚' : '▶'}</span>
+                            {!compact && <span>{TRACK.title}</span>}
+                        </button>
+                    )}
+                    {compact && <button type="button" className="h-9 rounded-md px-2 text-xs hover:bg-white/10" onClick={onLeave}>Leave</button>}
+                    <Clock />
+                </div>
             </footer>
         </div>
     );
@@ -177,6 +185,14 @@ Desktop.propTypes = {
     compact: PropTypes.bool,
     links: PropTypes.array.isRequired,
     scale: PropTypes.number,
+    scaleY: PropTypes.number,
+    taskbarLeft: PropTypes.string,
+    taskbarRight: PropTypes.string,
+    taskbarBackground: PropTypes.shape({
+        top: PropTypes.number.isRequired,
+        height: PropTypes.number.isRequired,
+        clipPath: PropTypes.string.isRequired,
+    }),
     onLeave: PropTypes.func.isRequired,
     snapshotRef: PropTypes.object.isRequired,
 };

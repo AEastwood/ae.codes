@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadAnalysis, pulseAt } from '../utils/spectrum';
 import { createDesktopScreen } from './desktop/desktopScreen';
+import { projectMonitor } from './desktop/monitorProjection';
 import { soundFor, STYLES } from './guitar/music';
 import { createGuitarSound } from './guitar/sound';
 import { createGame } from './xbox/game';
@@ -141,6 +142,8 @@ export async function createWorld({
     const setMode = (next) => {
         if (mode === next) return;
         mode = next;
+        // The interactive desktop replaces the monitor texture while seated.
+        room.desk.screen.visible = next !== 'desk';
         onMode(next);
     };
 
@@ -419,7 +422,7 @@ export async function createWorld({
             if (digit) {
                 event.preventDefault();
                 if (!event.repeat) pluck(Number(digit[1]));
-            } else if (event.code === 'Tab') {
+            } else if (event.code === 'Tab' && !me.guitar.chartSounds) {
                 event.preventDefault();
                 setGuitarStyle();
             } else if (event.code === 'Escape' || KEYS[event.code]) {
@@ -467,9 +470,13 @@ export async function createWorld({
     window.addEventListener('blur', releaseKeys);
 
     // --- Layout ----------------------------------------------------------------------------------------
+    let viewportWidth = 0;
+    let viewportHeight = 0;
     function resize() {
         const { clientWidth, clientHeight } = canvas.parentElement ?? canvas;
         if (!clientWidth || !clientHeight) return;
+        viewportWidth = clientWidth;
+        viewportHeight = clientHeight;
         renderer.setSize(clientWidth, clientHeight, false);
         camera.aspect = clientWidth / clientHeight;
         camera.fov = viewFov(camera.aspect);
@@ -587,7 +594,7 @@ export async function createWorld({
         }
 
         const shot = view.shot ?? deskShot;
-        const distance = fitDistance(shot.size.width, shot.size.height, camera.fov, camera.aspect);
+        const distance = fitDistance(shot.size.width, shot.size.height, camera.fov, camera.aspect) + (shot.size.frontOffset ?? 0);
         shotPosition.copy(shot.centre).addScaledVector(shot.normal, distance);
         const t = easeInOutCubic(view.focus);
         camera.position.lerpVectors(followPosition, shotPosition, t);
@@ -631,23 +638,19 @@ export async function createWorld({
     }
 
     // The monitor glass in CSS pixels, for laying the real desktop over it
-    const corner = new THREE.Vector3();
-    let lastRect = null;
+    let lastScreenWidth = 0;
+    let lastScreenHeight = 0;
     function reportScreenRect() {
         if (mode !== 'desk') {
-            lastRect = null;
+            lastScreenWidth = 0;
+            lastScreenHeight = 0;
             return;
         }
-        const { screenCentre, glassSize } = room.desk;
-        const rect = canvas.getBoundingClientRect();
-        corner.set(screenCentre.x - glassSize.width / 2, screenCentre.y + glassSize.height / 2, screenCentre.z).project(camera);
-        const left = (corner.x * 0.5 + 0.5) * rect.width;
-        const top = (-corner.y * 0.5 + 0.5) * rect.height;
-        corner.set(screenCentre.x + glassSize.width / 2, screenCentre.y - glassSize.height / 2, screenCentre.z).project(camera);
-        const next = { x: left, y: top, width: (corner.x * 0.5 + 0.5) * rect.width - left, height: (-corner.y * 0.5 + 0.5) * rect.height - top };
-        if (lastRect && Object.keys(next).every((key) => Math.abs(next[key] - lastRect[key]) < 0.5)) return;
-        lastRect = next;
-        onScreenRect(next);
+        // Project with the same size that set the camera aspect, even during a pending resize.
+        if (!viewportWidth || !viewportHeight || (viewportWidth === lastScreenWidth && viewportHeight === lastScreenHeight)) return;
+        lastScreenWidth = viewportWidth;
+        lastScreenHeight = viewportHeight;
+        onScreenRect(projectMonitor(room.desk.screen, camera, viewportWidth, viewportHeight));
     }
 
     // Speakers thump to Feel Good Inc. when it's on
@@ -671,6 +674,7 @@ export async function createWorld({
         moveCamera(dt);
         updateWalls(room.walls, camera.position, dt);
         room.blind.update(dt);
+        room.desk.updateRgb(now / 1000);
         game.update(dt, mode === 'play');
         sightLines[0].set(me.position.x, 1.6, me.position.z);
         sightLines[1].set(me.position.x, 0.9, me.position.z);
@@ -688,6 +692,7 @@ export async function createWorld({
     onMode(mode);
 
     return {
+        blinkTwice: player.blinkTwice,
         interact: () => interact(),
         // The guitar's on-screen keys
         pluck,

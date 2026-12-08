@@ -76,6 +76,7 @@ export function createRun(chart) {
         streak: 0,
         bestStreak: 0,
         wrongPresses: 0,
+        crowd: 0.6,
         counts: { perfect: 0, good: 0, miss: 0 },
         last: null,          // { result, key, time } of the latest hit or miss, for the panel to show
         finished: false,
@@ -92,8 +93,10 @@ export function createRun(chart) {
         }
         if (missed) {
             state.streak = 0;
+            state.crowd = Math.max(0, state.crowd - 0.12);
         } else {
             state.streak += 1;
+            state.crowd = Math.min(1, state.crowd + 0.035);
             state.bestStreak = Math.max(state.bestStreak, state.streak);
             state.score += group.reduce((points, note) => points + POINTS[note.result], 0) * multiplier();
         }
@@ -128,6 +131,7 @@ export function createRun(chart) {
                 if (time >= beatTime(chart, 0) - WINDOWS.good) {
                     state.streak = 0;
                     state.wrongPresses += 1;
+                    state.crowd = Math.max(0, state.crowd - 0.1);
                     state.last = { result: 'wrong', key, time };
                 }
                 return null;
@@ -140,6 +144,21 @@ export function createRun(chart) {
         },
         // Moves the run on to `time`: notes gone past the line unplayed are missed
         update: advance,
+        autoplayTo(time, pluck) {
+            while (nextGroup < orderedGroups.length) {
+                const group = orderedGroups[nextGroup];
+                const { time: due, key } = group[0];
+                if (due > time) break;
+                if (!group[0].result) {
+                    for (const note of group) {
+                        note.pressed = 'perfect';
+                        if (time - due <= WINDOWS.good) pluck(note.key);
+                    }
+                    settle(group, false, key, due);
+                }
+                nextGroup += 1;
+            }
+        },
         end,
         // Share of the notes played, 0..1
         accuracy: () => (notes.length ? (state.counts.perfect + state.counts.good) / notes.length : 0),

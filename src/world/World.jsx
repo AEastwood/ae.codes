@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import socials from '../data/socials.json';
 import Desktop from './desktop/Desktop';
 import GuitarPanel from './guitar/GuitarPanel';
-import { DESIGN } from './desktop/windows';
+import { DESIGN, DESKTOP_WALLPAPER } from './desktop/windows';
 import { hasWebGL } from './webgl';
 
 const isCoarsePointer = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
@@ -55,6 +55,7 @@ export default function World() {
         return () => guitarListeners.current.delete(listener);
     }, []);
     const pluck = useCallback((key) => engineRef.current?.pluck(key), []);
+    const blinkTwice = useCallback(() => engineRef.current?.blinkTwice(), []);
     const setGuitarStyle = useCallback((style, chartSounds) => engineRef.current?.setGuitarStyle(style, chartSounds), []);
     const drum = useCallback((kind) => engineRef.current?.drum(kind), []);
 
@@ -163,10 +164,18 @@ export default function World() {
     }, [atDesk, leave]);
 
     // The desktop is laid out at DESIGN size and scaled onto the monitor glass
-    const scale = screenRect ? screenRect.width / DESIGN.width : 1;
-    const desktopStyle = compact || !screenRect
-        ? { left: 0, top: 0, width: '100%', height: '100%' }
-        : { left: screenRect.x, top: screenRect.y, width: DESIGN.width, height: DESIGN.height, transform: `scale(${scale})`, transformOrigin: '0 0' };
+    const glass = compact ? null : screenRect;
+    const scale = glass ? glass.width / DESIGN.width : 1;
+    const scaleY = glass ? glass.contentHeight / DESIGN.height : 1;
+    const glassStyle = glass
+        ? { left: glass.x, top: glass.y, width: glass.width, height: glass.height, clipPath: glass.clipPath }
+        : { inset: 0 };
+    const desktopStyle = glass
+        ? { top: glass.contentInset, width: DESIGN.width, height: DESIGN.height, transform: `scale(${scale}, ${scaleY})`, transformOrigin: '0 0' }
+        : { top: 0, width: '100%', height: '100%' };
+    const taskbarBackground = glass ? {
+        top: -glass.contentInset / scaleY, height: glass.height / scaleY, clipPath: glass.taskbarClipPath,
+    } : undefined;
 
     const exploring = mode === 'explore' || mode === 'approach' || mode === 'sit';
     const playing = mode === 'play';
@@ -174,7 +183,6 @@ export default function World() {
     const HINTS = {
         sit: touch ? 'Tap the TV to play · tap anywhere else to get up' : 'E to play Xbox · WASD to get up · drag to look',
         play: touch ? 'Tap the TV to choose · tap to jump in the game' : 'Arrows / WASD to move · Enter to select · Esc to go back',
-        guitar: touch ? 'Tap the keys as the notes reach the line' : 'Match the numbered notes at the line · Esc to put it down',
     };
     const hint = HINTS[mode] ?? (touch
         ? 'Tap to walk · drag to look around · tap the computer to use it'
@@ -204,7 +212,7 @@ export default function World() {
                 <span data-label>Use computer</span>
             </button>
 
-            {status === 'ready' && (exploring || playing || strumming) && (
+            {status === 'ready' && (exploring || playing) && (
                 <p className="pointer-events-none absolute bottom-5 left-1/2 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-[#0d0f1a]/70 px-4 py-2 text-center font-mono text-xs text-gray-300">
                     {hint}
                 </p>
@@ -217,6 +225,7 @@ export default function World() {
                     touch={touch}
                     listen={listenToGuitar}
                     onPluck={pluck}
+                    onAutoplayConfirmed={blinkTwice}
                     onStyle={setGuitarStyle}
                     onDrum={drum}
                 />
@@ -243,13 +252,16 @@ export default function World() {
             )}
 
             <div
-                ref={layerRef}
                 className={`absolute overflow-hidden transition-opacity duration-300 ${atDesk ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
-                style={desktopStyle}
+                style={{ ...glassStyle, background: DESKTOP_WALLPAPER }}
                 aria-hidden={!atDesk}
                 inert={atDesk ? undefined : true}
             >
-                <Desktop active={atDesk} compact={compact} scale={scale} links={LINKS} onLeave={leave} snapshotRef={desktopRef} />
+                <div ref={layerRef} className="absolute left-0" style={desktopStyle}>
+                    <Desktop active={atDesk} compact={compact} scale={scale} scaleY={scaleY}
+                        taskbarLeft={glass?.taskbarLeft} taskbarRight={glass?.taskbarRight} taskbarBackground={taskbarBackground}
+                        links={LINKS} onLeave={leave} snapshotRef={desktopRef} />
+                </div>
             </div>
 
             {atDesk && !compact && (

@@ -18,7 +18,7 @@ export function AppTile({ app, size = 44 }) {
 AppTile.propTypes = { app: PropTypes.string.isRequired, size: PropTypes.number };
 
 // A draggable window: title bar with minimise / maximise / close, content below
-export default function Window({ window, focused, scale, compact, dispatch, children }) {
+export default function Window({ window, focused, scale, scaleY = scale, compact, dispatch, children }) {
     const drag = useRef(null);
     const frame = compact ? null : frameOf(window);
     const { title } = APPS[window.app];
@@ -31,7 +31,7 @@ export default function Window({ window, focused, scale, compact, dispatch, chil
     const onPointerMove = (event) => {
         if (!drag.current) return;
         const { x, y, startX, startY } = drag.current;
-        dispatch({ type: 'move', app: window.app, x: startX + (event.clientX - x) / scale, y: startY + (event.clientY - y) / scale });
+        dispatch({ type: 'move', app: window.app, x: startX + (event.clientX - x) / scale, y: startY + (event.clientY - y) / scaleY });
     };
     const endDrag = () => { drag.current = null; };
 
@@ -39,7 +39,7 @@ export default function Window({ window, focused, scale, compact, dispatch, chil
         <section
             role="dialog"
             aria-label={title}
-            className={`absolute flex flex-col overflow-hidden border bg-[#101716] shadow-2xl ${compact ? 'inset-0 bottom-[46px]' : 'rounded-lg'} ${focused ? 'border-[#5fd3c7]/50' : 'border-white/10'}`}
+            className={`pointer-events-auto absolute flex flex-col overflow-hidden border bg-[#101716] shadow-2xl ${compact ? 'inset-0 bottom-[46px]' : 'rounded-lg'} ${focused ? 'border-[#5fd3c7]/50' : 'border-white/10'}`}
             style={{
                 ...(frame ? { left: frame.x, top: frame.y, width: frame.w, height: frame.h } : {}),
                 zIndex: window.z,
@@ -82,6 +82,7 @@ Window.propTypes = {
     }).isRequired,
     focused: PropTypes.bool,
     scale: PropTypes.number,
+    scaleY: PropTypes.number,
     compact: PropTypes.bool,
     dispatch: PropTypes.func.isRequired,
     children: PropTypes.node,

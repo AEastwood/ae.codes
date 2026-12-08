@@ -12,7 +12,7 @@ vi.mock('./webgl', () => ({ hasWebGL: () => webgl.available }));
 vi.mock('./engine', () => ({
     createWorld: vi.fn(async (options) => {
         engine.options = options;
-        engine.instance = { interact: vi.fn(), leave: vi.fn(), dispose: vi.fn(), setGuitarStyle: vi.fn(), drum: vi.fn() };
+        engine.instance = { interact: vi.fn(), leave: vi.fn(), dispose: vi.fn(), setGuitarStyle: vi.fn(), drum: vi.fn(), pluck: vi.fn(), blinkTwice: vi.fn() };
         options.onMode('explore');
         return engine.instance;
     }),
@@ -42,7 +42,13 @@ const renderWorld = () => render(<World />, { wrapper: FakeMusic });
 async function sitAtDesk() {
     renderWorld();
     await screen.findByText(/WASD/);
-    act(() => engine.options.onScreenRect({ x: 100, y: 50, width: 640, height: 400 }));
+    act(() => engine.options.onScreenRect({
+        x: 100, y: 50, width: 1024, height: 290, contentInset: 10, contentHeight: 270,
+        clipPath: 'polygon(0px 0px, 512px 10px, 1024px 0px, 1024px 290px, 512px 280px, 0px 290px)',
+        taskbarClipPath: 'polygon(0% 93%, 50% 89%, 100% 93%, 100% 100%, 50% 97%, 0% 100%)',
+        taskbarLeft: 'matrix(1, -0.04, 0, 1, 0, 20)',
+        taskbarRight: 'matrix(1, 0.04, 0, 1, 0, 20)',
+    }));
     act(() => engine.options.onMode('desk'));
 }
 
@@ -83,8 +89,19 @@ describe('World', () => {
         await sitAtDesk();
         const start = screen.getByRole('button', { name: 'Start' });
         const layer = start.closest('[style*="scale"]');
-        expect(layer.style.left).toBe('100px');
-        expect(layer.style.transform).toBe('scale(0.5)');
+        expect(layer.parentElement.style.left).toBe('100px');
+        expect(layer.parentElement.style.clipPath).toContain('512px 10px');
+        expect(layer.style.top).toBe('10px');
+        expect(layer.style.transform).toBe('scale(0.5, 0.46875)');
+        const taskbar = start.closest('footer');
+        expect(taskbar.previousElementSibling.style.clipPath).toContain('50% 89%');
+        fireEvent.doubleClick(screen.getByRole('button', { name: 'Music' }));
+        expect(screen.getByRole('dialog', { name: 'Music' }).parentElement).toHaveClass('z-10');
+        expect(taskbar.previousElementSibling).toHaveClass('z-20');
+        fireEvent.click(start);
+        expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(1);
+        expect(start).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText('⏏ Leave desk').closest('[data-start]').style.transform).toBe(start.parentElement.style.transform);
         fireEvent.keyDown(window, { key: 'Escape' });
         expect(engine.instance.leave).toHaveBeenCalled();
     });
@@ -105,7 +122,7 @@ describe('World', () => {
         expect(screen.getByRole('button', { name: 'Pause music' })).toBeInTheDocument();
     });
 
-    it('judges a guitar hit against the recording position and stops playback on exit', async () => {
+    it.each(['manual', 'autoplay'])('plays the selected guitar chart in %s mode', async (mode) => {
         const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
         const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
         const animation = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
@@ -126,26 +143,54 @@ describe('World', () => {
             });
             fireEvent.click(screen.getByRole('button', { name: /Highway to Hell/ }));
             await screen.findByRole('button', { name: 'Start song' });
+            const difficulty = within(screen.getByRole('group', { name: 'Difficulty' }));
+            expect(difficulty.getByRole('radio', { name: 'Hard' })).toBeChecked();
+            expect(difficulty.getAllByRole('radio').map((option) => option.value)).toEqual(['Hard', 'Expert']);
+            fireEvent.click(difficulty.getByRole('radio', { name: 'Expert' }));
             const audio = container.querySelector(`audio[src="${objectUrl}"]`);
             expect(audio).toBeInTheDocument();
+            let ended = false;
             Object.defineProperties(audio, {
                 paused: { get: () => false },
                 readyState: { get: () => 4 },
-                ended: { get: () => false },
+                ended: { get: () => ended },
                 currentTime: { value: 4.005 },
             });
             animation.mockClear();
+            if (mode === 'autoplay') {
+                for (const key of ['ArrowUp', 'ArrowDown', 'ArrowUp']) fireEvent.keyDown(window, { key });
+                expect(play).not.toHaveBeenCalled();
+                expect(engine.instance.blinkTwice).not.toHaveBeenCalled();
+                await act(async () => fireEvent.keyDown(window, { key: 'ArrowDown' }));
+                expect(play).not.toHaveBeenCalled();
+                expect(engine.instance.blinkTwice).toHaveBeenCalledOnce();
+                await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start song' })));
+                expect(play).toHaveBeenCalledOnce();
+                act(() => animation.mock.calls[0][0](0));
+                expect(screen.getByText('Perfect!')).toBeInTheDocument();
+                expect(engine.instance.pluck.mock.calls).toEqual([[2], [3], [5]]);
+                expect(screen.queryByText(/autoplay/i)).toBeNull();
+                ended = true;
+                act(() => animation.mock.lastCall[0](0));
+                expect(screen.getByText(/100% · 1049 perfect · 0 good · 0 missed/)).toBeInTheDocument();
+                expect(screen.queryByText('New best!')).toBeNull();
+                return;
+            }
             await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start song' })));
             expect(play).toHaveBeenCalledOnce();
             act(() => {
                 for (const key of [2, 3]) engine.options.onGuitar({ style: 'notes', key, time: -100 });
             });
             act(() => animation.mock.calls[0][0](0));
+            expect(screen.queryByText('Perfect!')).toBeNull();
+            act(() => engine.options.onGuitar({ style: 'notes', key: 5, time: -100 }));
+            act(() => animation.mock.lastCall[0](0));
             expect(screen.getByText('Perfect!')).toBeInTheDocument();
             act(() => engine.options.onGuitar({ style: 'notes', key: 1, time: -100 }));
             act(() => animation.mock.lastCall[0](0));
             expect(screen.getByText('Wrong note')).toBeInTheDocument();
             expect(screen.getByText('streak 0')).toBeInTheDocument();
+            expect(screen.getByRole('meter', { name: 'Crowd' })).toHaveAttribute('aria-valuenow', '54');
             act(() => engine.options.onMode('explore'));
             expect(pause).toHaveBeenCalledOnce();
             expect(revoke).toHaveBeenCalledWith(objectUrl);

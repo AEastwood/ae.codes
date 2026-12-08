@@ -36,13 +36,25 @@ describe('chart text', () => {
 
     it('parses every song that comes with the guitar', () => {
         expect(SONGS_LIST.map((song) => song.id)).toEqual([
-            'highway-to-hell', 'the-final-countdown', 'through-the-fire-and-flames', 'misery-business',
+            'cowboys-from-hell', 'highway-to-hell', 'misery-business', 'symphony-of-destruction',
+            'the-final-countdown', 'through-the-fire-and-flames',
         ]);
-        const noteCounts = [699, 1149, 2835, 953];
+        const noteCounts = [1031, 699, 953, 958, 1149, 2835];
+        const availableLevels = [
+            ['Hard', 'Expert'],
+            ['Hard', 'Expert'],
+            ['Easy', 'Medium', 'Hard', 'Expert'],
+            ['Hard'],
+            ['Easy', 'Medium', 'Hard', 'Expert'],
+            ['Easy', 'Medium', 'Hard', 'Expert'],
+        ];
         for (const [index, song] of SONGS_LIST.entries()) {
             expect(song.level).toBe('Hard');
             const bytes = readFileSync(`public/audio/guitar/${song.id}.sng`);
-            const { notes, audio } = readSongPackage(Uint8Array.from(bytes).buffer, song);
+            const { charts, level, audio } = readSongPackage(Uint8Array.from(bytes).buffer, song);
+            expect(level).toBe('Hard');
+            expect(Object.keys(charts)).toEqual(availableLevels[index]);
+            const notes = charts[level];
             expect(notes).toHaveLength(noteCounts[index]);
             expect(audio.type).toBe('audio/mpeg');
             expect(audio.size).toBeGreaterThan(1000);

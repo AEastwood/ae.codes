@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { APP_ORDER, APPS, DESIGN, ICON, iconPosition, TASKBAR, TITLE_BAR, WALLPAPER_URL } from './windows';
+import { APP_ORDER, APPS, DESIGN, ICON, iconPosition, TASKBAR, TASKBAR_COLOUR, TITLE_BAR, WALLPAPER_URL } from './windows';
 
 const SCALE = 1.25;                    // canvas pixels per design pixel
 const WIDTH = DESIGN.width * SCALE;
@@ -40,7 +40,10 @@ if (photo) {
 
 function wallpaper(ctx) {
     if (photoReady) {
-        ctx.drawImage(photo, 0, 0, DESIGN.width, DESIGN.height);
+        const cover = Math.max(DESIGN.width / photo.naturalWidth, DESIGN.height / photo.naturalHeight);
+        const width = photo.naturalWidth * cover;
+        const height = photo.naturalHeight * cover;
+        ctx.drawImage(photo, (DESIGN.width - width) / 2, (DESIGN.height - height) / 2, width, height);
         return;
     }
     const base = ctx.createLinearGradient(0, 0, DESIGN.width, DESIGN.height);
@@ -148,7 +151,7 @@ function windowFrame(ctx, win, snapshot) {
 
 function taskbar(ctx, snapshot, now) {
     const y = DESIGN.height - TASKBAR;
-    ctx.fillStyle = 'rgba(11,16,18,0.9)';
+    ctx.fillStyle = TASKBAR_COLOUR;
     ctx.fillRect(0, y, DESIGN.width, TASKBAR);
     ctx.fillStyle = '#5fd3c7';
     roundRect(ctx, 8, y + 5, 42, 36, 6);
@@ -189,6 +192,24 @@ export function createDesktopScreen() {
     let signature = null;
     let checkedAt = -Infinity;
     let frozen = null;                     // a picture of the real desktop, taken as I left it
+    let frozenWithPhoto = false;
+
+    function finishPaint() {
+        // Faint scanlines so it still reads as a screen in the room
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = 'rgba(0,0,0,0.08)';
+        for (let y = 0; y < HEIGHT; y += 4) ctx.fillRect(0, y, WIDTH, 2);
+        texture.needsUpdate = true;
+    }
+
+    function paintFrozen() {
+        // The captured desktop contains the controls and windows over a transparent background.
+        ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+        wallpaper(ctx);
+        ctx.drawImage(frozen, 0, 0, DESIGN.width, DESIGN.height);
+        frozenWithPhoto = photoReady;
+        finishPaint();
+    }
 
     function paint(snapshot, now) {
         ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
@@ -208,17 +229,17 @@ export function createDesktopScreen() {
         });
         for (const win of snapshot?.windows ?? []) windowFrame(ctx, win, snapshot);
         taskbar(ctx, snapshot, now);
-        // Faint scanlines so it still reads as a screen in the room
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = 'rgba(0,0,0,0.08)';
-        for (let y = 0; y < HEIGHT; y += 4) ctx.fillRect(0, y, WIDTH, 2);
-        texture.needsUpdate = true;
+        finishPaint();
     }
 
     return {
         texture,
         update(timeMs, snapshot) {
-            if (frozen || timeMs - checkedAt < 250) return;
+            if (frozen) {
+                if (frozenWithPhoto !== photoReady) paintFrozen();
+                return;
+            }
+            if (timeMs - checkedAt < 250) return;
             checkedAt = timeMs;
             const now = new Date();
             const next = JSON.stringify(snapshot ?? null) + now.getMinutes() + photoReady;
@@ -230,12 +251,7 @@ export function createDesktopScreen() {
         show(image) {
             frozen = image;
             signature = null;
-            if (!image) return;
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.drawImage(image, 0, 0, WIDTH, HEIGHT);
-            ctx.fillStyle = 'rgba(0,0,0,0.08)';
-            for (let y = 0; y < HEIGHT; y += 4) ctx.fillRect(0, y, WIDTH, 2);
-            texture.needsUpdate = true;
+            if (frozen) paintFrozen();
         },
         dispose() {
             texture.dispose();

@@ -454,11 +454,38 @@ svg {
     }
 }
 
+.guitar-paper {
+    background-color: #ebd5ad;
+    background-image:
+        radial-gradient(ellipse at 12% 6%, #a16b402e, transparent 52%),
+        repeating-linear-gradient(173deg, transparent 0 4px, #542d1908 4px 5px);
+}
+
+.guitar-stage {
+    background:
+        radial-gradient(ellipse at 5% 40%, #70271e70, transparent 43%),
+        radial-gradient(ellipse at 95% 38%, #29476375, transparent 43%),
+        linear-gradient(0deg, #100a15be, transparent 42%, transparent 72%, #160c16a0);
+}
+
+.guitar-grille {
+    background-color: #251b1c;
+    background-image:
+        linear-gradient(138deg, #56332d55, transparent 54%),
+        repeating-linear-gradient(115deg, transparent 0 4px, #cbab8730 4px 5px);
+}
+
+.guitar-rim {
+    border: 1px solid #aa805e;
+    box-shadow: 0 0 0 3px #180f11, inset 0 0 0 2px #e4b17c31, 0 14px 40px #0c080bb0;
+}
+
 /* A guitar key lighting up as it's played */
 @keyframes guitar-key-flash {
     from {
-        background-color: #f2c94c;
-        border-color: #f2c94c;
+        background-color: var(--fret-colour, #f2c94c);
+        border-color: var(--fret-colour, #f2c94c);
+        box-shadow: 0 0 20px var(--fret-colour, #f2c94c);
         color: #0d0f1a;
     }
 }
