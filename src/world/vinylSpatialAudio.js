@@ -155,15 +155,20 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
         const listener = context.listener;
         forward.copy(FRONT).applyQuaternion(orientation);
         up.copy(UP).applyQuaternion(orientation);
-        listener.positionX.value = listening.x;
-        listener.positionY.value = listening.y;
-        listener.positionZ.value = listening.z;
-        listener.forwardX.value = forward.x;
-        listener.forwardY.value = forward.y;
-        listener.forwardZ.value = forward.z;
-        listener.upX.value = up.x;
-        listener.upY.value = up.y;
-        listener.upZ.value = up.z;
+        if (listener.positionX && listener.forwardX && listener.upX) {
+            listener.positionX.value = listening.x;
+            listener.positionY.value = listening.y;
+            listener.positionZ.value = listening.z;
+            listener.forwardX.value = forward.x;
+            listener.forwardY.value = forward.y;
+            listener.forwardZ.value = forward.z;
+            listener.upX.value = up.x;
+            listener.upY.value = up.y;
+            listener.upZ.value = up.z;
+        } else {
+            listener.setPosition(listening.x, listening.y, listening.z);
+            listener.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
+        }
         roomOutput.gain.setTargetAtTime(inLab ? 0 : 0.86, now, SMOOTHING);
 
         emitters.forEach(({ position, direction, images }, channel) => {

@@ -4,7 +4,7 @@ import { createVinylSpatialAudio } from './vinylSpatialAudio';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('routes discrete stereo through two cabinets and sustains reflected audio across the room', () => {
+it.each(['AudioParams', 'legacy methods'])('routes spatial stereo using listener %s', (listenerApi) => {
     const param = () => ({ value: 0, setTargetAtTime: vi.fn() });
     const node = () => ({ connect: vi.fn((destination) => destination), gain: param(), frequency: param(), Q: param(), positionX: param(), positionY: param(), positionZ: param() });
     const destination = node();
@@ -12,7 +12,12 @@ it('routes discrete stereo through two cabinets and sustains reflected audio acr
     const gains = [];
     const panners = [];
     const delays = [];
-    const listener = Object.fromEntries(['position', 'forward', 'up'].flatMap((key) => ['X', 'Y', 'Z'].map((axis) => [key + axis, param()])));
+    const legacy = listenerApi === 'legacy methods';
+    const listener = legacy
+        ? { setPosition: vi.fn(), setOrientation: vi.fn() }
+        : Object.fromEntries(['position', 'forward', 'up'].flatMap((key) => ['X', 'Y', 'Z'].map((axis) => [key + axis, param()])));
+    const listenerHeight = () => legacy ? listener.setPosition.mock.lastCall[1] : listener.positionY.value;
+    const listenerForwardX = () => legacy ? listener.setOrientation.mock.lastCall[0] : listener.forwardX.value;
     vi.stubGlobal('AudioContext', class {
         state = 'running';
         currentTime = 0;
@@ -74,12 +79,12 @@ it('routes discrete stereo through two cabinets and sustains reflected audio acr
     audio.zones.visible = true;
     audio.volume = 1;
     listen(2, 0);
-    expect(listener.positionY.value).toBeCloseTo(1.38);
-    expect(listener.forwardX.value).toBeCloseTo(1);
+    expect(listenerHeight()).toBeCloseTo(1.38);
+    expect(listenerForwardX()).toBeCloseTo(1);
     expect(level(leftDirect)).toBeCloseTo(level(rightDirect));
     const near = level(leftDirect);
     listen(2, 0, -Math.PI / 2);
-    expect(listener.forwardX.value).toBeCloseTo(-1);
+    expect(listenerForwardX()).toBeCloseTo(-1);
     expect(level(leftDirect)).toBeCloseTo(near);
     listen(-3.8, 2.6, 0);
     expect(level(leftDirect)).toBeGreaterThan(0.35);
