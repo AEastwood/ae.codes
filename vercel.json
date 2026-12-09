@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/record-stream/:track([a-f0-9]{24}\\.ogg)",
+      "destination": "https://cdn.esg.sh/ae-codes/audio/records/:track"
+    }
+  ]
+}

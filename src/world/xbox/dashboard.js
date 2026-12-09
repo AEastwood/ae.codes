@@ -1,4 +1,5 @@
 import { WALLPAPER_URL } from '../desktop/windows';
+import gamerpicUrl from '../../assets/xbox-gamerpic.png';
 import { drawDog, drawMoor, roundRect, SANS } from './art';
 import { DOG, GROUND, HEIGHT, WIDTH } from './runner';
 import { ACHIEVEMENTS, ARCADE } from './arcade';
@@ -16,7 +17,7 @@ export const BLADES = [
         name: 'Marketplace', colour: '#f08a24', items: [
             ['Game Demos', panel('Game Demos', ['The three arcade games are installed on the Games blade.'])],
             ['Themes', panel('Themes', ['Current theme: Moorland at Dusk'])],
-            ['Gamer Pictures', panel('Gamer Pictures', ['Your gamer picture: Lexi'])],
+            ['Gamer Pictures', { kind: 'gamerpic', title: 'Gamer Pictures' }],
             ['Redeem Code', panel('Redeem Code', ['Codes can\'t be redeemed offline.'])],
         ],
     },
@@ -92,6 +93,8 @@ export function createDashboard() {
     let openedAt = 0;
     const picture = typeof Image === 'undefined' ? null : new Image();
     if (picture) picture.src = WALLPAPER_URL;
+    const gamerpic = typeof Image === 'undefined' ? null : new Image();
+    if (gamerpic) gamerpic.src = gamerpicUrl;
 
     const blade = () => BLADES[state.open];
 
@@ -165,14 +168,9 @@ export function createDashboard() {
         ctx.save();
         roundRect(ctx, x + 12, y + 12, 96, 96, 6);
         ctx.clip();
-        const sky = ctx.createLinearGradient(0, y + 12, 0, y + 108);
-        sky.addColorStop(0, '#9fd3ff');
-        sky.addColorStop(1, '#c9a25a');
-        ctx.fillStyle = sky;
+        ctx.fillStyle = '#263439';
         ctx.fillRect(x + 12, y + 12, 96, 96);
-        ctx.translate(x + 14, y + 98);
-        ctx.scale(0.74, 0.74);
-        drawDog(ctx, -10, 0, 0, false);
+        if (gamerpic?.complete && gamerpic.naturalWidth) ctx.drawImage(gamerpic, x + 12, y + 12, 96, 96);
         ctx.restore();
         ctx.fillStyle = '#ffffff';
         ctx.font = `700 26px ${SANS}`;
@@ -199,6 +197,10 @@ export function createDashboard() {
             if (picture?.complete && picture.naturalWidth) ctx.drawImage(picture, x + 16, 112, 488, 305);
             ctx.font = `600 18px ${SANS}`;
             ctx.fillText('Lexi on the moor', x + 524, 140);
+            return;
+        }
+        if (view.kind === 'gamerpic') {
+            drawCard(ctx, x + 16, 116, progress);
             return;
         }
         if (view.kind === 'profile') {

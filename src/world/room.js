@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import demonDaysPoster from '../assets/gorillaz-demon-days.png';
 import manchesterWindow from '../assets/manchester-apartment-view.webp';
+import { buildAlienLab, buildPassage, PASSAGE_Z } from './alienLab';
 import { buildPurpleGuitar } from './guitar/instrument';
 import { buildHaunting } from './hauntedDoor';
 import { RECORDS } from './records';
@@ -264,7 +265,7 @@ function createKit(gradientMap) {
   Walls: each one is a slab that drops to a low stub whenever the camera is behind it (dollhouse
   style), taking whatever hangs on it along.
 */
-function buildWalls(root, kit) {
+function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim } = {}) {
     const defs = [
         { name: 'back', length: W + T * 2, pos: [0, 0, BACK - T / 2], ry: 0, normal: [0, 0, 1], point: [0, 0, BACK] },
         { name: 'front', length: W + T * 2, pos: [0, 0, D / 2 + T / 2], ry: 0, normal: [0, 0, -1], point: [0, 0, D / 2] },
@@ -274,15 +275,15 @@ function buildWalls(root, kit) {
     return defs.map((def) => {
         const slabGeometry = new THREE.BoxGeometry(def.length, H, T);
         slabGeometry.translate(0, H / 2, 0);
-        const slab = kit.part(root, slabGeometry, COLOURS.wall, {
-            x: def.pos[0], z: def.pos[2], ry: def.ry, cast: false, material: new THREE.MeshLambertMaterial({ color: COLOURS.wall }),
+        const slab = kit.part(root, slabGeometry, wall, {
+            x: def.pos[0], z: def.pos[2], ry: def.ry, cast: false, material: new THREE.MeshLambertMaterial({ color: wall }),
         });
         const skirtingGeometry = new THREE.BoxGeometry(def.length, 0.14, T + 0.04);
         skirtingGeometry.translate(0, 0.07, 0);
-        kit.part(slab, skirtingGeometry, COLOURS.wallTrim, { outline: false, cast: false });
+        kit.part(slab, skirtingGeometry, trim, { outline: false, cast: false });
         const capGeometry = new THREE.BoxGeometry(def.length, 0.06, T + 0.04);
         capGeometry.translate(0, H - 0.03, 0);
-        kit.part(slab, capGeometry, COLOURS.wallTrim, { outline: false, cast: false });
+        kit.part(slab, capGeometry, trim, { outline: false, cast: false });
         const mounts = new THREE.Group();
         mounts.name = `${def.name}-mounts`;
         root.add(mounts);
@@ -836,18 +837,24 @@ function poster(mounts, kind, x, y, z, ry, width = 0.6) {
     mounts.add(mesh);
 }
 
-function buildBookshelf(root, kit) {
+function buildBookshelf(root, mounts, kit) {
     const shelf = new THREE.Group();
-    shelf.userData.occluder = true;
-    shelf.userData.keepWhenWallDrops = true;   // stays when its wall drops; only goes if it's in front of me
-    root.add(shelf);
     const x0 = -W / 2;
     const depth = 0.36;
     const len = 1.4;
-    const zc = -1.7;
+    const zc = PASSAGE_Z;
     const h = 2.1;
     const cx = x0 + depth / 2;
-    kit.box(shelf, 0.03, h, len, COLOURS.woodDark, { x: x0 + 0.015, y: h / 2, z: zc });
+    const passage = new THREE.Group();
+    passage.visible = false;
+    mounts.add(passage);
+    const opening = buildPassage(passage, kit, x0 + 0.014, 1);
+    const hinge = new THREE.Group();
+    hinge.position.set(x0 + 0.019, 0, zc + len / 2);
+    root.add(hinge);
+    shelf.position.copy(hinge.position).negate();
+    hinge.add(shelf);
+    const backing = kit.box(shelf, 0.03, h, len, COLOURS.woodDark, { x: x0 + 0.06, y: h / 2, z: zc });
     for (const side of [-1, 1]) kit.box(shelf, depth, h, 0.04, COLOURS.wood, { x: cx, y: h / 2, z: zc + side * (len / 2 - 0.02) });
     const random = seeded(21);
     const bookColours = ['#c0392b', '#368d82', '#f2c94c', '#e2dccb', '#5a4766', '#b4602c', '#2c6f68', '#1b1f22'];
@@ -870,7 +877,34 @@ function buildBookshelf(root, kit) {
             kit.sphere(shelf, 0.09, COLOURS.pot, { x: cx, y: y + 0.11, z: end + 0.2 });
         }
     }
-    return { minX: x0, maxX: x0 + depth + 0.02, minZ: zc - len / 2, maxZ: zc + len / 2 };
+    const collider = { minX: x0, maxX: x0 + depth + 0.02, minZ: zc - len / 2, maxZ: zc + len / 2 };
+    let openingAmount = 0;
+    let target = 0;
+    const closedPoint = new THREE.Vector3(-3.24, 0, zc);
+    const openPoint = new THREE.Vector3(-2.72, 0, zc + 0.55);
+    const closedAnchor = new THREE.Vector3(-4.11, 1.33, zc);
+    const openAnchor = new THREE.Vector3(-3.42, 1.36, zc + 0.63);
+    return {
+        id: 'bookshelf', targets: [backing], opening, collider,
+        get standPoint() { return target ? openPoint : closedPoint; },
+        get standYaw() { return target ? -0.6 : -Math.PI / 2; },
+        get anchor() { return target ? openAnchor : closedAnchor; },
+        label: () => target ? 'Close bookshelf' : 'Pull loose book',
+        get open() { return openingAmount === 1; },
+        get moving() { return openingAmount !== target; },
+        act() {
+            target = 1 - target;
+            passage.visible = true;
+        },
+        update(dt) {
+            if (openingAmount === target) return;
+            openingAmount = THREE.MathUtils.clamp(openingAmount + (target ? 1 : -1) * dt * 0.91, 0, 1);
+            passage.visible = openingAmount > 0;
+            hinge.rotation.y = -1.51 * THREE.MathUtils.smoothstep(openingAmount, 0, 1);
+            collider.minZ = THREE.MathUtils.lerp(zc - len / 2, zc + 0.49, openingAmount);
+            collider.maxX = THREE.MathUtils.lerp(x0 + depth + 0.02, x0 + len + 0.04, openingAmount);
+        },
+    };
 }
 
 function buildMusicCorner(root, kit) {
@@ -1271,7 +1305,7 @@ function buildTurntableSpeakers(root, kit) {
             kit.part(speaker, new THREE.TubeGeometry(seam, 1, 0.0045, 6, false), null, { material: aluminium, outline: false, cast: false });
         }
         kit.box(speaker, 0.5, 0.041, 0.38, '#141419', { y: 0.022, z: 0.01, outline: false });
-        return { minX: x - 0.30, maxX: x + 0.25, minZ: z - 0.33, maxZ: z + 0.33 };
+        return { speaker, collider: { minX: x - 0.30, maxX: x + 0.25, minZ: z - 0.33, maxZ: z + 0.33 } };
     });
 }
 
@@ -1385,6 +1419,8 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
 
     const walls = buildWalls(root, kit);
     const byName = Object.fromEntries(walls.map((wall) => [wall.name, wall]));
+    const bookshelf = buildBookshelf(root, byName.left.mounts, kit);
+    const lab = buildAlienLab(kit, buildWalls);
     const blind = buildWindow(byName.back.mounts, kit);
     const updateClock = buildWallClock(byName.back.mounts, kit);
     buildBackWallDecor(byName.back.mounts);
@@ -1401,17 +1437,17 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     const chair = buildOfficeChair(root, kit);
     const turntable = buildTurntable(root, kit);
     const crate = buildRecordCrate(root, kit);
-    const speakerColliders = buildTurntableSpeakers(root, kit);
+    const vinylSpeakers = buildTurntableSpeakers(root, kit);
     const media = buildMediaWall(root, kit, tvTexture);
     const music = buildMusicCorner(root, kit);
     const colliders = [
         desk.collider,
-        buildBookshelf(root, kit),
+        bookshelf.collider,
         music.collider,
         crate.collider,
         chair.collider,
         turntable.collider,
-        ...speakerColliders,
+        ...vinylSpeakers.map(({ collider }) => collider),
         buildPlant(root, kit, -W / 2 + 0.5, BACK + 0.5, 1.1),
         buildPlant(root, kit, -W / 2 + 0.45, 2.65, 0.9),
         media.collider,
@@ -1439,12 +1475,12 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     for (const wall of walls) wall.mounts.traverse((object) => { object.castShadow = false; });
 
     // Everything you can walk up to and use, besides the computer
-    const interactions = [desk.lamp, blind, chair, turntable, crate, media.tv, music.guitar, door];
+    const interactions = [desk.lamp, blind, chair, turntable, crate, media.tv, music.guitar, door, bookshelf];
     for (const interaction of interactions) {
         for (const target of interaction.targets) target.userData.interaction = interaction.id;
     }
 
-    return { root, walls, desk, chair, turntable, crate, colliders, occluders, interactions, blind, door, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
+    return { root, walls, desk, chair, turntable, vinylSpeakers, crate, bookshelf, lab, colliders, occluders, interactions, blind, door, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
 }
 
 // Drops any wall the camera is behind (or nearly) down to a stub, raises the rest back up

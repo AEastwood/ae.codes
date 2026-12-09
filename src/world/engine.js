@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PASSAGE_Z } from './alienLab';
 import { loadAnalysis, pulseAt } from '../utils/spectrum';
 import { createDesktopScreen } from './desktop/desktopScreen';
 import { projectMonitor } from './desktop/monitorProjection';
@@ -23,7 +24,8 @@ import {
 } from './movement';
 import { createPlayer, loadCharacter } from './player';
 import { createRecordPlayback } from './recordPlayback';
-import { buildRoom, HIDDEN_LAYER, updateOccluders, updateWalls } from './room';
+import { buildRoom, HIDDEN_LAYER, ROOM, updateOccluders, updateWalls } from './room';
+import { createVinylSpatialAudio } from './vinylSpatialAudio';
 import { createGradientMap, disposeObject } from './toon';
 
 const FOV = 42;
@@ -77,6 +79,8 @@ export async function createWorld({
     onGuitar = () => {},
     onRecord = () => {},
     onTurntableControl = () => {},
+    onAudioZones = () => {},
+    audioDebug = false,
     getDesktop = () => null,
 }) {
     // Fetch the model first: nothing touches the GPU until it's here and we're still wanted
@@ -114,7 +118,8 @@ export async function createWorld({
             // Keep the current angle for this visit.
         }
     }
-    scene.add(room.root);
+    scene.add(room.root, room.lab.root);
+    let inLab = false;
 
     const ambient = new THREE.HemisphereLight(0xa9b8ff, 0x3b2a24, 1.5);
     scene.add(ambient);
@@ -156,7 +161,14 @@ export async function createWorld({
     let recordCue = null;
     let recordStatus = {};
     const recordAudio = new Audio();
-    recordAudio.volume = 0.55;
+    const vinylSound = createVinylSpatialAudio(recordAudio, room.vinylSpeakers, player.ears, ROOM, audioDebug);
+    room.root.add(vinylSound.zones);
+    function toggleAudioZones() {
+        if (!audioDebug || inLab) return;
+        vinylSound.zones.visible = !vinylSound.zones.visible;
+        vinylSound.showEars(vinylSound.zones.visible);
+        onAudioZones(vinylSound.zones.visible);
+    }
     function reportRecord() {
         onRecord({ carried: carriedRecord?.record, loaded: loadedRecord?.record, ...recordStatus });
     }
@@ -226,24 +238,44 @@ export async function createWorld({
         id: 'computer', targets: room.desk.targets, standPoint: room.desk.standPoint, standYaw: room.desk.standYaw,
         anchor: room.desk.promptAnchor, label: () => 'Use computer',
     };
-    const things = [computer, ...room.interactions];
+    const labEntrance = {
+        id: 'lab-entrance', kind: 'passage', targets: [room.bookshelf.opening],
+        standPoint: new THREE.Vector3(-3.76, 0, PASSAGE_Z),
+        threshold: new THREE.Vector3(-4.23, 0, PASSAGE_Z),
+        anchor: new THREE.Vector3(-4.41, 1.36, PASSAGE_Z), label: () => 'Enter passage',
+    };
+    const labExit = {
+        id: 'lab-exit', kind: 'passage', lab: true, targets: [room.lab.exit],
+        standPoint: new THREE.Vector3(3.76, 0, PASSAGE_Z),
+        threshold: new THREE.Vector3(4.23, 0, PASSAGE_Z),
+        anchor: new THREE.Vector3(4.42, 1.36, PASSAGE_Z), label: () => 'Return to bedroom',
+    };
+    const things = [computer, ...room.interactions, labEntrance, labExit, room.lab.console];
     const thingById = Object.fromEntries(things.map((thing) => [thing.id, thing]));
-    for (const target of computer.targets) target.userData.interaction = 'computer';
+    for (const thing of things) for (const target of thing.targets) target.userData.interaction = thing.id;
     const interactables = things.flatMap((thing) => thing.targets);
     const roaming = () => mode === 'explore' || mode === 'approach' || mode === 'sit';
     const withGuitar = () => mode === 'guitarfocus' || mode === 'guitar' || mode === 'guitarleave';
-    const canUse = (thing) => thing !== room.door || !room.door.haunting.sealed;
+    function canUse(thing) {
+        if (!thing || Boolean(thing.lab) !== inLab) return false;
+        if (thing === room.door) return !room.door.haunting.sealed;
+        if (thing === labEntrance) return room.bookshelf.open && !room.bookshelf.moving;
+        if (thing === room.bookshelf) return !room.bookshelf.moving && (room.bookshelf.open || room.blind.lowered === 1);
+        return true;
+    }
     // What a click on the scene landed on, if it's something to use
     const thingHit = () => {
         const hit = raycaster.intersectObjects(interactables, false)
-            .find(({ object }) => isShown(object));
+            .find(({ object }) => isShown(object) && canUse(thingById[object.userData.interaction]));
         const thing = hit ? thingById[hit.object.userData.interaction] : null;
         return canUse(thing) ? thing : null;
     };
     const clickables = [];
-    room.root.traverse((object) => {
-        if (object.isMesh && !object.userData.isOutline) clickables.push(object);
-    });
+    for (const root of [room.root, room.lab.root]) {
+        root.traverse((object) => {
+            if (object.isMesh && !object.userData.isOutline) clickables.push(object);
+        });
+    }
     let drag = null;
     let turntableDrag = null;
     let hoveredTurntableControl = null;
@@ -335,10 +367,23 @@ export async function createWorld({
             return;
         }
         if (!thing || !canUse(thing) || (mode !== 'explore' && mode !== 'approach')) return;
+        if (thing.kind === 'passage') {
+            setMode('explore');
+            const route = thing === labExit && me.position.x < 1.3
+                ? [new THREE.Vector3(me.position.x, 0, -0.63), new THREE.Vector3(3.76, 0, -0.63)]
+                : [];
+            walkTo(thing.threshold, thing.id, [...route, thing.standPoint]);
+            return;
+        }
         if (thing === room.door) ghostSound.enable();
+        if (thing === room.turntable) vinylSound.enable();
         setMode('approach');
         const chair = thing === computer ? room.chair : thing.kind === 'seat' ? thing : null;
-        walkTo(chair?.standPoint ?? thing.standPoint, thing.id, chair ? chairApproach(chair) : []);
+        const route = chair ? chairApproach(chair) : [];
+        if (thing === room.lab.console && me.position.x > -0.9) {
+            route.push(new THREE.Vector3(1.32, 0, -0.63), new THREE.Vector3(-2.68, 0, -0.63));
+        }
+        walkTo(chair?.standPoint ?? thing.standPoint, thing.id, route);
     }
 
     function faceDesk() {
@@ -508,7 +553,7 @@ export async function createWorld({
             const control = turntableControlAtPointer();
             if (!control) return;
             showTurntableControl(control);
-            turntableDrag = { control, id: event.pointerId, y: event.clientY, volume: recordAudio.volume };
+            turntableDrag = { control, id: event.pointerId, y: event.clientY, volume: vinylSound.volume };
             canvas.setPointerCapture?.(event.pointerId);
             return;
         }
@@ -525,7 +570,7 @@ export async function createWorld({
     function onPointerMove(event) {
         if (mode === 'turntable') {
             if (turntableDrag?.id === event.pointerId && turntableDrag.control.name === 'volume') {
-                recordAudio.volume = THREE.MathUtils.clamp(turntableDrag.volume + (turntableDrag.y - event.clientY) / 145, 0, 1);
+                vinylSound.volume = turntableDrag.volume + (turntableDrag.y - event.clientY) / 145;
                 return;
             }
             aim(event);
@@ -563,11 +608,15 @@ export async function createWorld({
             if (name === 'next') playback.next();
             if (name === 'needle' && loadedRecord) {
                 room.turntable.setNeedle(room.turntable.needleDown ? 0 : 1);
-                if (room.turntable.needleDown) void playback.play();
+                if (room.turntable.needleDown) {
+                    vinylSound.enable();
+                    void playback.play();
+                }
                 else recordAudio.pause();
             }
             if (name === 'play' && loadedRecord) {
                 if (recordAudio.paused) {
+                    vinylSound.enable();
                     room.turntable.setNeedle(1);
                     void playback.play();
                 } else recordAudio.pause();
@@ -601,7 +650,7 @@ export async function createWorld({
             aim(event);
             if (turntableControlAtPointer()?.name === 'volume') {
                 event.preventDefault();
-                recordAudio.volume = THREE.MathUtils.clamp(recordAudio.volume - Math.sign(event.deltaY) * 0.035, 0, 1);
+                vinylSound.volume -= Math.sign(event.deltaY) * 0.035;
             }
             return;
         }
@@ -612,6 +661,11 @@ export async function createWorld({
 
     function onKeyDown(event) {
         if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable="true"]')) return;
+        if (audioDebug && event.code === 'KeyV' && (roaming() || mode === 'turntable') && !inLab) {
+            event.preventDefault();
+            if (!event.repeat) toggleAudioZones();
+            return;
+        }
         if (['records', 'turntable', 'turntablefocus'].includes(mode) && event.code === 'Escape') {
             event.preventDefault();
             leave();
@@ -809,7 +863,7 @@ export async function createWorld({
             const before = me.position.clone();
             const next = resolveCollisions(
                 { x: me.position.x + direction.x * step, z: me.position.z + direction.z * step },
-                PLAYER_RADIUS, room.colliders, room.bounds,
+                PLAYER_RADIUS, inLab ? room.lab.colliders : room.colliders, room.bounds,
             );
             me.position.set(next.x, 0, next.z);
             me.yaw = turnTowards(me.yaw, yawOf(direction), dt * 11);
@@ -824,6 +878,26 @@ export async function createWorld({
             }
         }
 
+        const inDoorway = Math.abs(me.position.z - PASSAGE_Z) < 0.39;
+        if (direction && inDoorway && (inLab ? me.position.x > 4.11 : room.bookshelf.open && me.position.x < -4.11)) {
+            inLab = !inLab;
+            room.root.visible = !inLab;
+            room.lab.root.visible = inLab;
+            if (vinylSound.zones.visible) {
+                onAudioZones(!inLab);
+                vinylSound.showEars(!inLab);
+            }
+            ambient.intensity = inLab ? 0.76 : 1.5;
+            key.intensity = inLab ? 0.78 : 1.7;
+            me.position.x = inLab ? 3.56 : -3.56;
+            view.target.set(me.position.x, 1.15, me.position.z);
+            view.yaw = inLab ? -0.18 : 0.38;
+            marker.material.opacity = 0;
+            me.goal = null;
+            me.arrivedAt = null;
+            setMode('explore');
+        }
+
         // Got there: face the thing, then use it
         const arrived = me.arrivedAt && thingById[me.arrivedAt];
         if (arrived) {
@@ -831,7 +905,10 @@ export async function createWorld({
             me.yaw = turnTowards(me.yaw, yaw, dt * 8);
             if (Math.abs(wrapAngle(me.yaw - yaw)) < 0.02) {
                 me.arrivedAt = null;
-                if (mode === 'approach') arrive(arrived);
+                if (mode === 'approach') {
+                    if (canUse(arrived)) arrive(arrived);
+                    else setMode('explore');
+                }
             }
         }
         if (mode !== 'approach' && me.arrivedAt) me.arrivedAt = null;
@@ -1092,20 +1169,23 @@ export async function createWorld({
         moveMe(dt);
         updateHaunting(dt);
         moveCamera(dt);
-        updateWalls(room.walls, camera.position, dt);
+        updateWalls(inLab ? room.lab.walls : room.walls, camera.position, dt);
+        room.bookshelf.update(dt);
+        if (inLab) room.lab.update(dt, now / 1000);
         room.blind.update(dt);
         room.updateClock();
         room.desk.updateRgb(now / 1000);
         game.update(dt, mode === 'play');
         sightLines[0].set(me.position.x, 1.6, me.position.z);
         sightLines[1].set(me.position.x, 0.9, me.position.z);
-        updateOccluders(room.occluders, camera.position, view.focus > 0 && !view.shot?.keepPlayer ? [] : sightLines);
+        if (!inLab) updateOccluders(room.occluders, camera.position, view.focus > 0 && !view.shot?.keepPlayer ? [] : sightLines);
         marker.material.opacity = Math.max(0, marker.material.opacity - dt * 1.2);
         marker.scale.setScalar(1 + (0.9 - marker.material.opacity) * 0.6);
         const desktop = getDesktop();
         screen.update(now, desktop);
         updateMusicEffects(desktop);
-        room.turntable.update(!recordAudio.paused && !recordAudio.ended, recordAudio.volume, dt);
+        vinylSound.update(inLab, dt);
+        room.turntable.update(!recordAudio.paused && !recordAudio.ended, vinylSound.volume, dt);
         room.turntable.updateDisplay(recordStatus.track, recordAudio.currentTime, recordAudio.duration);
         reportScreenRect();
         updatePrompt();
@@ -1117,6 +1197,7 @@ export async function createWorld({
     return {
         interact: () => interact(),
         backXbox,
+        toggleAudioZones,
         // The guitar's on-screen keys
         pluck,
         setGuitarStyle,
@@ -1148,7 +1229,9 @@ export async function createWorld({
             guitarSound.dispose();
             ghostSound.dispose();
             room.door.haunting.dispose();
+            room.lab.dispose();
             playback.dispose();
+            vinylSound.dispose();
             room.ink.dispose();
             disposeObject(scene);
             gradientMap.dispose();

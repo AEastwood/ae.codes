@@ -115,6 +115,16 @@ function createArmReach(model, side) {
 export function createPlayer(asset, gradientMap) {
     const holder = new THREE.Group();
     holder.name = 'player';
+    const ears = [new THREE.Object3D(), new THREE.Object3D()];
+    ears[0].name = 'Left ear';
+    ears[1].name = 'Right ear';
+    const placeEars = (source, parent, height, depth) => {
+        ears.forEach((ear, index) => {
+            ear.position.set(index === 0 ? 0.118 : -0.118, height, depth);
+            parent.worldToLocal(source.localToWorld(ear.position));
+            parent.add(ear);
+        });
+    };
 
     if (!asset) {
         holder.add(placeholder(gradientMap));
@@ -122,7 +132,8 @@ export function createPlayer(asset, gradientMap) {
         grip.position.fromArray(GUITAR_HOLD.position);
         grip.rotation.fromArray(GUITAR_HOLD.rotation);
         holder.add(grip);
-        return { object: holder, grip, update() {}, dispose() {} };
+        placeEars(holder, holder, 1.57, 0);
+        return { object: holder, grip, ears, update() {}, dispose() {} };
     }
 
     const model = asset.scene;
@@ -143,6 +154,7 @@ export function createPlayer(asset, gradientMap) {
     model.position.x -= centre.x;
     model.position.z -= centre.z;
     model.position.y -= box.min.y;
+    placeEars(model, model.getObjectByName('head') ?? model, 1.668, 0.012);
 
     const blinks = [];
     model.traverse((object) => {
@@ -258,6 +270,7 @@ export function createPlayer(asset, gradientMap) {
     return {
         object: holder,
         grip,
+        ears,
         update,
         settleOnFloor(weight) {
             if (!floorContacts.length || weight <= 0) return;

@@ -10,6 +10,8 @@ const isCoarsePointer = () => typeof window !== 'undefined' && window.matchMedia
 // Below this width the desktop takes the whole screen instead of sitting in the monitor
 const COMPACT_WIDTH = 820;
 const isCompact = () => typeof window !== 'undefined' && window.innerWidth < COMPACT_WIDTH;
+const localAudioDebug = () => typeof window !== 'undefined'
+    && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
 const LINKS = socials.links.map(({ name, url }) => ({ name, url }));
 
 // What's shown when there's no WebGL: just me and my links
@@ -47,6 +49,7 @@ export default function World() {
     const [screenRect, setScreenRect] = useState(null);
     const [record, setRecord] = useState(null);
     const [turntableControl, setTurntableControl] = useState(null);
+    const [audioZones, setAudioZones] = useState(false);
     const [compact, setCompact] = useState(isCompact);
     const [touch] = useState(isCoarsePointer);
     // The guitar: notes or chords, and the last key played (a fresh object each time, to light it up)
@@ -85,6 +88,8 @@ export default function World() {
                 onScreenRect: (rect) => !cancelled && setScreenRect(rect),
                 onRecord: (next) => !cancelled && setRecord(next),
                 onTurntableControl: (label) => !cancelled && setTurntableControl(label),
+                onAudioZones: (shown) => !cancelled && setAudioZones(shown),
+                audioDebug: localAudioDebug(),
                 getDesktop: () => desktopRef.current,
                 onGuitar: ({ style, key, time }) => {
                     if (cancelled) return;
@@ -251,6 +256,20 @@ export default function World() {
                         {turntableControl ?? (record?.track ? `${record.number} / ${record.count} · ${record.track}` : 'Tap the buttons or needle · drag the volume knob')}
                     </p>
                 </>
+            )}
+
+            {localAudioDebug() && (atTurntable || (exploring && audioZones)) && (
+                <div className="absolute left-4 top-4 flex flex-col items-start gap-2 font-mono text-xs">
+                    <button type="button" aria-pressed={audioZones} onClick={() => engineRef.current?.toggleAudioZones()} className="rounded-full border border-[#5fd3c7]/60 bg-[#0d0f1a]/85 px-4 py-2 hover:bg-[#123a37]">
+                        {audioZones ? 'Hide speaker zones' : 'Show speaker zones'}{!touch && ' (V)'}
+                    </button>
+                    {audioZones && (
+                        <p className="pointer-events-none flex gap-3 rounded-full bg-[#0d0f1a]/85 px-4 py-2">
+                            <span className="text-[#65e9d6]">Left speaker</span>
+                            <span className="text-[#ab95ff]">Right speaker</span>
+                        </p>
+                    )}
+                </div>
             )}
 
             {mode === 'records' && (
