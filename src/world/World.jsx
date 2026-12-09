@@ -3,6 +3,7 @@ import socials from '../data/socials.json';
 import Desktop from './desktop/Desktop';
 import GuitarPanel from './guitar/GuitarPanel';
 import { DESIGN, DESKTOP_WALLPAPER } from './desktop/windows';
+import { RECORDS } from './records';
 import { hasWebGL } from './webgl';
 
 const isCoarsePointer = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
@@ -44,6 +45,8 @@ export default function World() {
     const [progress, setProgress] = useState(0);
     const [mode, setMode] = useState('explore');
     const [screenRect, setScreenRect] = useState(null);
+    const [record, setRecord] = useState(null);
+    const [turntableControl, setTurntableControl] = useState(null);
     const [compact, setCompact] = useState(isCompact);
     const [touch] = useState(isCoarsePointer);
     // The guitar: notes or chords, and the last key played (a fresh object each time, to light it up)
@@ -80,6 +83,8 @@ export default function World() {
                 onProgress: (value) => !cancelled && setProgress(value),
                 onMode: (next) => !cancelled && setMode(next),
                 onScreenRect: (rect) => !cancelled && setScreenRect(rect),
+                onRecord: (next) => !cancelled && setRecord(next),
+                onTurntableControl: (label) => !cancelled && setTurntableControl(label),
                 getDesktop: () => desktopRef.current,
                 onGuitar: ({ style, key, time }) => {
                     if (cancelled) return;
@@ -164,6 +169,7 @@ export default function World() {
 
     // The desktop is laid out at DESIGN size and scaled onto the monitor glass
     const glass = compact ? null : screenRect;
+    const desktopVisible = atDesk && (compact || Boolean(glass));
     const scale = glass ? glass.width / DESIGN.width : 1;
     const scaleY = glass ? glass.contentHeight / DESIGN.height : 1;
     const glassStyle = glass
@@ -179,8 +185,9 @@ export default function World() {
     const exploring = mode === 'explore' || mode === 'approach' || mode === 'sit';
     const playing = mode === 'play';
     const strumming = mode === 'guitar';
+    const atTurntable = mode === 'turntable';
     const HINTS = {
-        sit: touch ? 'Tap the TV to play · tap anywhere else to get up' : 'E to play Xbox · WASD to get up · drag to look',
+        sit: touch ? 'Tap to stand up' : 'A / D to spin · E to stand up · drag to look',
         play: touch ? 'Tap the TV to choose · tap to jump in the game' : 'Arrows / WASD to move · Enter to select · Esc to go back',
     };
     const hint = HINTS[mode] ?? (touch
@@ -217,6 +224,50 @@ export default function World() {
                 </p>
             )}
 
+            {exploring && record?.carried && (
+                <p role="status" className="pointer-events-none absolute right-4 top-4 max-w-64 rounded-xl bg-[#0d0f1a]/90 px-4 py-3 font-mono text-xs">
+                    Carrying {record.carried.album}. Use the turntable or return it to the crate.
+                </p>
+            )}
+
+            {(exploring || atTurntable) && record?.error && (
+                <p role="alert" className="pointer-events-none absolute right-4 top-4 max-w-64 rounded-xl bg-[#0d0f1a]/90 px-4 py-3 font-mono text-xs text-[#ffaaa9]">
+                    Track could not play. Tap Play on the turntable to try again.
+                </p>
+            )}
+
+            {atTurntable && (
+                <>
+                    <button type="button" onClick={leave} className="absolute right-5 top-4 rounded-full border border-[#5fd3c7]/60 bg-[#0d0f1a]/85 px-4 py-2 font-mono text-sm hover:bg-[#123a37]">
+                        Leave turntable{!touch && ' (Esc)'}
+                    </button>
+                    <p className="pointer-events-none absolute bottom-5 left-1/2 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-[#0d0f1a]/85 px-4 py-2 text-center font-mono text-xs text-gray-200">
+                        {turntableControl ?? (record?.track ? `${record.number} / ${record.count} · ${record.track}` : 'Tap the buttons or needle · drag the volume knob')}
+                    </p>
+                </>
+            )}
+
+            {mode === 'records' && (
+                <section aria-labelledby="record-crate-heading" className="absolute inset-0 grid place-items-center bg-black/65 p-4">
+                    <div className="max-h-full w-full max-w-4xl overflow-auto rounded-xl border border-[#8b6951] bg-[#211916] p-4 sm:p-6">
+                        <div className="mb-4 flex items-center justify-between gap-4">
+                            <h2 id="record-crate-heading" className="font-serif text-2xl font-bold text-[#f4dfb8]">Record crate</h2>
+                            <button type="button" onClick={leave} className="rounded border border-white/30 px-3 py-1.5 text-sm">Close</button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                            {RECORDS.map((album, index) => (
+                                <button key={album.album} type="button" disabled={record?.loaded === album} onClick={() => engineRef.current?.pickRecord(index)} className="rounded bg-black/30 p-2 text-left enabled:hover:bg-[#503b30] disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-[#5fd3c7]">
+                                    <img src={album.cover} alt="" className="aspect-square w-full object-contain" />
+                                    <span className="mt-2 block text-sm font-bold leading-tight">{album.album}</span>
+                                    <span className="block text-xs text-[#cab9a7]">{album.artist}</span>
+                                    {record?.loaded === album && <span className="mt-1 block text-xs text-[#cab9a7]">On turntable</span>}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </section>
+            )}
+
             {strumming && (
                 <GuitarPanel
                     style={guitar.style}
@@ -250,10 +301,10 @@ export default function World() {
             )}
 
             <div
-                className={`absolute overflow-hidden transition-opacity duration-300 ${atDesk ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+                className={`absolute overflow-hidden ${compact ? 'transition-opacity duration-300' : ''} ${desktopVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
                 style={{ ...glassStyle, background: DESKTOP_WALLPAPER }}
-                aria-hidden={!atDesk}
-                inert={atDesk ? undefined : true}
+                aria-hidden={!desktopVisible}
+                inert={desktopVisible ? undefined : true}
             >
                 <div ref={layerRef} className="absolute left-0" style={desktopStyle}>
                     <Desktop active={atDesk} compact={compact} scale={scale} scaleY={scaleY}

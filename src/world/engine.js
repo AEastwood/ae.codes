@@ -21,6 +21,7 @@ import {
     yawOf,
 } from './movement';
 import { createPlayer, loadCharacter } from './player';
+import { createRecordPlayback } from './recordPlayback';
 import { buildRoom, HIDDEN_LAYER, updateOccluders, updateWalls } from './room';
 import { createGradientMap, disposeObject } from './toon';
 
@@ -31,6 +32,7 @@ const FOCUS_SECONDS = 1.1;
 const NEAR_DESK = 0.75;            // how close (to the desk's edge) before "use computer" shows
 const NEAR_THING = 0.9;            // how close to a lamp, the blind remote or a seat before its prompt shows
 const SIT_SECONDS = 0.7;
+const CHAIR_YAW_KEY = 'ae.codes:chair-yaw';
 const BLIND_REACH_SECONDS = 0.34;
 const BLIND_HOLD_SECONDS = 0.1;
 const TV_SIZE = { width: TV_WIDTH, height: TV_HEIGHT };
@@ -57,7 +59,7 @@ const KEYS = {
     focus     camera moving in to the monitor
     desk      at the computer: the HTML desktop sits over the monitor
     leave     camera pulling back out
-    approach / sit / tvfocus / play / tvleave         the sofa and the Xbox
+    approach / sit / tvfocus / play / tvleave         the chair and the Xbox
     guitarfocus  picking up the guitar and turning round to play, camera coming round to face him
     guitar       playing it: keys 1-9
     guitarleave  putting it back on its stand
@@ -70,6 +72,8 @@ export async function createWorld({
     onPrompt = () => {},
     onScreenRect = () => {},
     onGuitar = () => {},
+    onRecord = () => {},
+    onTurntableControl = () => {},
     getDesktop = () => null,
 }) {
     // Fetch the model first: nothing touches the GPU until it's here and we're still wanted
@@ -91,6 +95,22 @@ export async function createWorld({
     const game = createGame();
     const guitarSound = createGuitarSound();
     const room = buildRoom(gradientMap, screen.texture, game.texture);
+    try {
+        const savedYaw = window.localStorage.getItem(CHAIR_YAW_KEY);
+        if (savedYaw && Number.isFinite(Number(savedYaw))) room.chair.setYaw(wrapAngle(Number(savedYaw)));
+    } catch {
+        // The chair still swivels when browser storage is unavailable.
+    }
+    let chairRotated = false;
+    function saveChairYaw() {
+        if (!chairRotated) return;
+        try {
+            window.localStorage.setItem(CHAIR_YAW_KEY, String(room.chair.standYaw));
+            chairRotated = false;
+        } catch {
+            // Keep the current angle for this visit.
+        }
+    }
     scene.add(room.root);
 
     scene.add(new THREE.HemisphereLight(0xa9b8ff, 0x3b2a24, 1.5));
@@ -117,11 +137,52 @@ export async function createWorld({
         goal: null,          // { point, then, stuck }
         seat: null,          // { seat, t, rising } while sitting down, sat, or getting up
         blindPress: null,
-        playAfterSit: false, // walking over to the sofa to play the Xbox
         // With the guitar: how far picked up and turned round (0..1), and the hands
         guitar: { t: 0, strumAge: Infinity, strumSize: 1, fret: 0, fretTo: 0, style: STYLES[0], up: false, lastAt: -Infinity },
     };
     player.object.position.copy(me.position);
+
+    let carriedRecord = null;
+    let loadedRecord = null;
+    let recordCue = null;
+    let recordStatus = {};
+    const recordAudio = new Audio();
+    recordAudio.volume = 0.55;
+    function reportRecord() {
+        onRecord({ carried: carriedRecord?.record, loaded: loadedRecord?.record, ...recordStatus });
+    }
+    const playback = createRecordPlayback(recordAudio, (status) => {
+        recordStatus = status;
+        reportRecord();
+    });
+
+    function takeRecord(thing) {
+        carriedRecord = thing;
+        player.object.add(thing.sleeve);
+        thing.sleeve.position.set(0, 1.04, 0.34);
+        thing.sleeve.rotation.set(-0.16, 0, 0);
+        thing.sleeve.scale.setScalar(0.9);
+        reportRecord();
+        setMode('explore');
+    }
+
+    function returnRecord() {
+        if (!loadedRecord) return;
+        loadedRecord.sleeve.visible = true;
+        loadedRecord = null;
+        playback.clear();
+        room.turntable.load(null);
+        room.turntable.setNeedle(0);
+    }
+
+    function putRecordInCrate(record) {
+        const { sleeve, mount } = record;
+        mount.add(sleeve);
+        sleeve.position.set(0, 0, 0);
+        sleeve.rotation.set(0, 0, 0);
+        sleeve.scale.setScalar(1);
+        sleeve.visible = true;
+    }
 
     const marker = new THREE.Mesh(
         new THREE.RingGeometry(0.16, 0.22, 32),
@@ -145,8 +206,6 @@ export async function createWorld({
     const setMode = (next) => {
         if (mode === next) return;
         mode = next;
-        // The interactive desktop replaces the monitor texture while seated.
-        room.desk.screen.visible = next !== 'desk';
         onMode(next);
     };
 
@@ -166,7 +225,8 @@ export async function createWorld({
     const withGuitar = () => mode === 'guitarfocus' || mode === 'guitar' || mode === 'guitarleave';
     // What a click on the scene landed on, if it's something to use
     const thingHit = () => {
-        const hit = raycaster.intersectObjects(interactables, false)[0];
+        const hit = raycaster.intersectObjects(interactables, false)
+            .find(({ object }) => isShown(object));
         return hit ? thingById[hit.object.userData.interaction] : null;
     };
     const clickables = [];
@@ -174,6 +234,19 @@ export async function createWorld({
         if (object.isMesh && !object.userData.isOutline) clickables.push(object);
     });
     let drag = null;
+    let turntableDrag = null;
+    let hoveredTurntableControl = null;
+
+    function turntableControlAtPointer() {
+        const hit = raycaster.intersectObjects(room.turntable.controls, false).find(({ object }) => isShown(object));
+        return hit?.object.userData.turntableControl;
+    }
+
+    function showTurntableControl(control) {
+        if (hoveredTurntableControl === control) return;
+        hoveredTurntableControl = control;
+        onTurntableControl(control?.label ?? null);
+    }
 
     // Raycasts don't care about visibility; clicks should
     const isShown = (object) => {
@@ -198,8 +271,9 @@ export async function createWorld({
         return best;
     }
 
-    function walkTo(point, then = null) {
-        me.goal = { point: new THREE.Vector3(point.x, 0, point.z), then, stuck: 0 };
+    function walkTo(point, then = null, waypoints = []) {
+        const route = [...waypoints, new THREE.Vector3(point.x, 0, point.z)];
+        me.goal = { point: route.shift(), route, then, stuck: 0 };
         if (!then) {
             marker.position.set(point.x, 0.02, point.z);
             marker.material.opacity = 0.9;
@@ -210,30 +284,47 @@ export async function createWorld({
         if (mode === 'sit' && me.seat && me.seat.t === 1) me.seat.rising = true;
     }
 
-    // From the sofa: the camera moves in on the TV and the game takes the controls
-    function play() {
-        if (mode !== 'sit' || !me.seat || me.seat.t < 1) return;
-        me.playAfterSit = false;
-        view.shot = room.tv;
-        setMode('tvfocus');
-    }
+    function chairApproach(chair) {
+        const { collider, standPoint } = chair;
+        const probe = new THREE.Vector3();
+        const clear = (from, to) => {
+            const steps = Math.ceil(from.distanceTo(to) / 0.075);
+            for (let step = 1; step < steps; step += 1) {
+                probe.lerpVectors(from, to, step / steps);
+                if (distanceToBox(probe, collider) < PLAYER_RADIUS + 0.035) return false;
+            }
+            return true;
+        };
+        if (clear(me.position, standPoint)) return [];
 
-    const nearestSeat = () => room.interactions
-        .filter((thing) => thing.kind === 'seat')
-        .reduce((best, seat) => (!best || seat.standPoint.distanceTo(me.position) < best.standPoint.distanceTo(me.position) ? seat : best), null);
+        const margin = PLAYER_RADIUS + 0.11;
+        const corners = [collider.minX - margin, collider.maxX + margin].flatMap((x) =>
+            [collider.minZ - margin, collider.maxZ + margin].map((z) => new THREE.Vector3(x, 0, z)),
+        );
+        let shortest = Infinity;
+        let route = [];
+        for (const first of corners) {
+            if (!clear(me.position, first)) continue;
+            for (const last of corners) {
+                if (!clear(first, last) || !clear(last, standPoint)) continue;
+                const length = me.position.distanceTo(first) + first.distanceTo(last) + last.distanceTo(standPoint);
+                if (length >= shortest) continue;
+                shortest = length;
+                route = first === last ? [first] : [first, last];
+            }
+        }
+        return route;
+    }
 
     // Walk over to a thing (the nearest one if none is given) and use it when I get there
     function interact(thing = nearestThing()) {
         if (mode === 'sit') {
-            play();
+            standUp();
             return;
         }
         if (!thing || (mode !== 'explore' && mode !== 'approach')) return;
         setMode('approach');
-        // The Xbox is played from the sofa: go and sit down first
-        me.playAfterSit = thing.kind === 'tv';
-        const target = thing.kind === 'tv' ? nearestSeat() : thing;
-        walkTo(target.standPoint, target.id);
+        walkTo(thing.standPoint, thing.id, thing.kind === 'seat' ? chairApproach(thing) : []);
     }
 
     function arrive(thing) {
@@ -242,7 +333,31 @@ export async function createWorld({
             setMode('focus');
         } else if (thing.kind === 'seat') {
             me.seat = { seat: thing, t: 0, rising: false };
+            releaseKeys();
             setMode('sit');
+        } else if (thing.kind === 'tv') {
+            view.shot = room.tv;
+            setMode('tvfocus');
+        } else if (thing.kind === 'crate') {
+            if (carriedRecord) {
+                putRecordInCrate(carriedRecord);
+                carriedRecord = null;
+                reportRecord();
+                setMode('explore');
+            } else setMode('records');
+        } else if (thing === room.turntable && carriedRecord) {
+            returnRecord();
+            const { sleeve } = carriedRecord;
+            const turntable = room.turntable;
+            const position = turntable.platter.getWorldPosition(new THREE.Vector3());
+            position.y += 0.015;
+            player.object.worldToLocal(position);
+            recordCue = { age: 0, from: sleeve.position.clone(), to: position, buttonY: turntable.playButton.position.y };
+            playback.load(carriedRecord.record.tracks);
+            setMode('recordcue');
+        } else if (thing === room.turntable) {
+            view.shot = room.turntable.shot;
+            setMode('turntablefocus');
         } else if (thing.kind === 'guitar') {
             pickUpGuitar();
         } else if (thing === room.blind) {
@@ -258,6 +373,12 @@ export async function createWorld({
     }
 
     function leave() {
+        if (mode === 'records') setMode('explore');
+        if (mode === 'turntable' || mode === 'turntablefocus') {
+            turntableDrag = null;
+            showTurntableControl(null);
+            setMode('turntableleave');
+        }
         if (mode === 'desk' || mode === 'focus') setMode('leave');
         if (mode === 'play' || mode === 'tvfocus') setMode('tvleave');
         if (mode === 'guitar' || mode === 'guitarfocus') setMode('guitarleave');
@@ -356,8 +477,16 @@ export async function createWorld({
 
     function onPointerDown(event) {
         if (event.button !== 0 && event.pointerType === 'mouse') return;
+        if (mode === 'turntable') {
+            aim(event);
+            const control = turntableControlAtPointer();
+            if (!control) return;
+            showTurntableControl(control);
+            turntableDrag = { control, id: event.pointerId, y: event.clientY, volume: recordAudio.volume };
+            canvas.setPointerCapture?.(event.pointerId);
+            return;
+        }
         if (mode === 'play') {
-            // Where on the TV it landed, in the TV's pixels
             aim(event);
             const hit = raycaster.intersectObject(room.tv.targets[0], false)[0];
             if (hit?.uv) game.tap(hit.uv.x * TV_SIZE.width, (1 - hit.uv.y) * TV_SIZE.height);
@@ -368,6 +497,17 @@ export async function createWorld({
     }
 
     function onPointerMove(event) {
+        if (mode === 'turntable') {
+            if (turntableDrag?.id === event.pointerId && turntableDrag.control.name === 'volume') {
+                recordAudio.volume = THREE.MathUtils.clamp(turntableDrag.volume + (turntableDrag.y - event.clientY) / 145, 0, 1);
+                return;
+            }
+            aim(event);
+            const control = turntableControlAtPointer();
+            showTurntableControl(control);
+            canvas.style.cursor = !control ? '' : control.name === 'volume' ? 'grab' : 'pointer';
+            return;
+        }
         if (drag && drag.id === event.pointerId) {
             const dx = event.clientX - drag.x;
             const dy = event.clientY - drag.y;
@@ -389,14 +529,32 @@ export async function createWorld({
     }
 
     function onPointerUp(event) {
+        if (turntableDrag?.id === event.pointerId) {
+            const { name } = turntableDrag.control;
+            turntableDrag = null;
+            if (mode !== 'turntable' || event.type === 'pointercancel') return;
+            if (name === 'eject') returnRecord();
+            if (name === 'next') playback.next();
+            if (name === 'needle' && loadedRecord) {
+                room.turntable.setNeedle(room.turntable.needleDown ? 0 : 1);
+                if (room.turntable.needleDown) void playback.play();
+                else recordAudio.pause();
+            }
+            if (name === 'play' && loadedRecord) {
+                if (recordAudio.paused) {
+                    room.turntable.setNeedle(1);
+                    void playback.play();
+                } else recordAudio.pause();
+            }
+            return;
+        }
         if (!drag || drag.id !== event.pointerId) return;
-        const clicked = !drag.moved;
+        const clicked = !drag.moved && event.type !== 'pointercancel';
         drag = null;
         if (!clicked || !roaming()) return;
         aim(event);
         if (mode === 'sit') {
-            if (thingHit()?.kind === 'tv') play();
-            else standUp();
+            standUp();
             return;
         }
         const thing = thingHit();
@@ -412,6 +570,14 @@ export async function createWorld({
     }
 
     function onWheel(event) {
+        if (mode === 'turntable') {
+            aim(event);
+            if (turntableControlAtPointer()?.name === 'volume') {
+                event.preventDefault();
+                recordAudio.volume = THREE.MathUtils.clamp(recordAudio.volume - Math.sign(event.deltaY) * 0.035, 0, 1);
+            }
+            return;
+        }
         if (!roaming()) return;
         event.preventDefault();
         view.distance = THREE.MathUtils.clamp(view.distance * (1 + Math.sign(event.deltaY) * 0.1), ...DISTANCE_RANGE);
@@ -419,6 +585,11 @@ export async function createWorld({
 
     function onKeyDown(event) {
         if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable="true"]')) return;
+        if (['records', 'turntable', 'turntablefocus'].includes(mode) && event.code === 'Escape') {
+            event.preventDefault();
+            leave();
+            return;
+        }
         if (mode === 'play') {
             const action = PAD[event.code];
             if (!action) return;
@@ -443,8 +614,8 @@ export async function createWorld({
         if (!roaming()) return;
         const name = KEYS[event.code];
         if (mode === 'sit') {
-            if (name) standUp();
-            else if (event.code === 'KeyE' || event.code === 'Enter') play();
+            if (name === 'left' || name === 'right') held[name] = true;
+            else if (name || ['KeyE', 'Enter', 'Escape'].includes(event.code)) standUp();
             else return;
             event.preventDefault();
             return;
@@ -465,9 +636,13 @@ export async function createWorld({
     function onKeyUp(event) {
         const name = KEYS[event.code];
         if (name) held[name] = false;
+        if (name === 'left' || name === 'right') saveChairYaw();
     }
 
-    const releaseKeys = () => Object.keys(held).forEach((name) => { held[name] = false; });
+    const releaseKeys = () => {
+        Object.keys(held).forEach((name) => { held[name] = false; });
+        saveChairYaw();
+    };
 
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
@@ -477,6 +652,7 @@ export async function createWorld({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', releaseKeys);
+    window.addEventListener('pagehide', saveChairYaw);
 
     // --- Layout ----------------------------------------------------------------------------------------
     let viewportWidth = 0;
@@ -504,6 +680,55 @@ export async function createWorld({
     const sightLines = [new THREE.Vector3(), new THREE.Vector3()];
     let last = performance.now();
     let promptShown = null;
+
+    const recordHandDirection = new THREE.Vector3(0.65, -0.76, 0).normalize();
+    const recordElbow = new THREE.Vector3(0, 0.2, 1);
+    const recordWrist = new THREE.Vector3();
+    function moveRecordCue(dt) {
+        if (!recordCue) return null;
+        const turntable = room.turntable;
+        const cue = recordCue;
+        const previous = cue.age;
+        cue.age += dt;
+        const placeAt = 0.45;
+        const needleAt = 0.8;
+        const swingEnd = 1.12;
+        const playAt = 1.58;
+        const finishAt = 1.94;
+        const progress = (start, end) => easeInOutCubic(THREE.MathUtils.clamp((cue.age - start) / (end - start), 0, 1));
+        if (carriedRecord && cue.age < placeAt) {
+            const puttingDown = progress(0, placeAt);
+            carriedRecord.sleeve.position.lerpVectors(cue.from, cue.to, puttingDown);
+            carriedRecord.sleeve.rotation.x = THREE.MathUtils.lerp(-0.16, -Math.PI / 2, puttingDown);
+            return null;
+        }
+        if (carriedRecord) {
+            loadedRecord = carriedRecord;
+            putRecordInCrate(loadedRecord);
+            loadedRecord.sleeve.visible = false;
+            carriedRecord = null;
+            turntable.load(loadedRecord.texture);
+        }
+
+        turntable.setNeedle(progress(needleAt, swingEnd));
+        const needleRelease = progress(swingEnd, 1.28);
+        if (cue.age < 1.28) {
+            turntable.needle.getWorldPosition(recordWrist);
+            return { target: recordWrist.addScaledVector(recordHandDirection, -0.085), direction: recordHandDirection, elbow: recordElbow, weight: progress(placeAt, needleAt) * (1 - needleRelease) };
+        }
+
+        const weight = progress(1.28, playAt) * (1 - progress(playAt + 0.08, finishAt));
+        const depression = progress(playAt - 0.065, playAt) * (1 - progress(playAt + 0.08, playAt + 0.16));
+        turntable.playButton.position.y = cue.buttonY - depression * 0.007;
+        if (previous < playAt && cue.age >= playAt) void playback.play();
+        if (cue.age >= finishAt) {
+            recordCue = null;
+            reportRecord();
+            setMode('explore');
+        }
+        turntable.playButton.getWorldPosition(recordWrist);
+        return { target: recordWrist.addScaledVector(recordHandDirection, -0.085), direction: recordHandDirection, elbow: recordElbow, weight };
+    }
 
     function moveBlindPress(dt) {
         const press = me.blindPress;
@@ -534,9 +759,14 @@ export async function createWorld({
             const to = directionTo(me.position, me.goal.point);
             const arriveAt = me.goal.then ? 0.06 : 0.12;
             if (to.distance <= arriveAt) {
-                const then = me.goal.then;
-                me.goal = null;
-                if (then) me.arrivedAt = then;
+                if (me.goal.route.length) {
+                    me.goal.point = me.goal.route.shift();
+                    me.goal.stuck = 0;
+                } else {
+                    const then = me.goal.then;
+                    me.goal = null;
+                    if (then) me.arrivedAt = then;
+                }
             } else {
                 direction = to;
             }
@@ -559,7 +789,7 @@ export async function createWorld({
                 me.goal.stuck += dt;
                 if (me.goal.stuck > 0.4) {
                     const then = thingById[me.goal.then];
-                    if (then && nearestThing() === then) me.arrivedAt = then.id;
+                    if (then && then.kind !== 'seat' && nearestThing() === then) me.arrivedAt = then.id;
                     me.goal = null;
                 }
             }
@@ -576,26 +806,38 @@ export async function createWorld({
         }
         if (mode !== 'approach' && me.arrivedAt) me.arrivedAt = null;
 
-        // On the sofa: back up onto the cushion as he sits, and step off it again getting up
+        // Keep the chair and its front access point aligned as it swivels.
         let sitting = 0;
         if (me.seat) {
             const { seat } = me.seat;
             me.seat.t = me.seat.rising ? Math.max(0, me.seat.t - dt / SIT_SECONDS) : Math.min(1, me.seat.t + dt / SIT_SECONDS);
             sitting = easeInOutCubic(me.seat.t);
             me.position.lerpVectors(seat.standPoint, seat.seatPoint, easeInOutCubic(Math.min(1, me.seat.t * 1.6)));
+            if (!me.seat.rising && me.seat.t === 1) {
+                const spin = Number(Boolean(held.left)) - Number(Boolean(held.right));
+                if (spin) {
+                    seat.setYaw(wrapAngle(seat.standYaw + spin * dt * 2.8));
+                    chairRotated = true;
+                }
+            }
             me.yaw = seat.standYaw;
             if (me.seat.rising && me.seat.t === 0) {
                 me.seat = null;
+                releaseKeys();
                 setMode('explore');
-            } else if (me.seat.t === 1 && me.playAfterSit) {
-                play();
             }
         }
 
         const playing = withGuitar() ? moveGuitar(dt) : null;
         player.object.position.copy(me.position);
         player.object.rotation.y = me.yaw;
-        player.update(dt, direction ? me.speed : 0, sitting, playing, moveBlindPress(dt));
+        const pressing = moveBlindPress(dt) ?? moveRecordCue(dt);
+        const sleeve = carriedRecord?.sleeve;
+        if (sleeve) {
+            if (!recordCue) sleeve.position.y = 1.04 - sitting * 0.34;
+            sleeve.visible = !playing && !pressing;
+        }
+        player.update(dt, direction ? me.speed : 0, sitting, playing, pressing, sleeve?.visible ? sleeve : null);
     }
 
     function moveCamera(dt) {
@@ -608,12 +850,14 @@ export async function createWorld({
             view.target.z + Math.cos(view.yaw) * flat,
         );
 
-        if (mode === 'focus' || mode === 'tvfocus' || mode === 'guitarfocus') view.focus = Math.min(1, view.focus + dt / FOCUS_SECONDS);
-        if (mode === 'leave' || mode === 'tvleave' || mode === 'guitarleave') view.focus = Math.max(0, view.focus - dt / FOCUS_SECONDS);
+        if (['focus', 'tvfocus', 'guitarfocus', 'turntablefocus'].includes(mode)) view.focus = Math.min(1, view.focus + dt / FOCUS_SECONDS);
+        if (['leave', 'tvleave', 'guitarleave', 'turntableleave'].includes(mode)) view.focus = Math.max(0, view.focus - dt / FOCUS_SECONDS);
         if (mode === 'focus' && view.focus >= 1) setMode('desk');
         if (mode === 'leave' && view.focus <= 0) setMode('explore');
         if (mode === 'tvfocus' && view.focus >= 1) setMode('play');
-        if (mode === 'tvleave' && view.focus <= 0) setMode('sit');
+        if (mode === 'tvleave' && view.focus <= 0) setMode('explore');
+        if (mode === 'turntablefocus' && view.focus >= 1) setMode('turntable');
+        if (mode === 'turntableleave' && view.focus <= 0) setMode('explore');
         if (mode === 'guitarfocus' && view.focus >= 1) setMode('guitar');
         if (mode === 'guitarleave' && view.focus <= 0) {
             putBackGuitar();
@@ -638,12 +882,15 @@ export async function createWorld({
     function updatePrompt() {
         let thing = null;
         let label = null;
-        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.rising && !me.playAfterSit) {
+        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.rising) {
             thing = me.seat.seat;
-            label = 'Play Xbox';
+            label = 'Stand up';
         } else if ((mode === 'explore' || mode === 'approach') && !me.goal) {
             thing = nearestThing();
-            label = thing?.label();
+            if (thing === room.turntable) {
+                label = carriedRecord ? (loadedRecord ? 'Swap records' : 'Put record on turntable') : 'Use turntable';
+            } else if (thing === room.crate && carriedRecord) label = 'Return held record';
+            else label = thing?.label();
         }
         if (thing) projected.copy(thing.anchor).project(camera);
         // Not over something you can't see: a wall that's dropped, a prop hidden from view, or behind the camera
@@ -714,6 +961,8 @@ export async function createWorld({
         const desktop = getDesktop();
         screen.update(now, desktop);
         updateMusicEffects(desktop);
+        room.turntable.update(!recordAudio.paused && !recordAudio.ended, recordAudio.volume, dt);
+        room.turntable.updateDisplay(recordStatus.track, recordAudio.currentTime, recordAudio.duration);
         reportScreenRect();
         updatePrompt();
         renderer.render(scene, camera);
@@ -730,6 +979,10 @@ export async function createWorld({
         drum: guitarSound.drum,
         // A picture of the desktop as I left it, for the monitor to keep showing
         setScreenImage: (image) => screen.show(image),
+        pickRecord(index) {
+            const selected = room.crate.records[index];
+            if (mode === 'records' && selected && selected !== loadedRecord) takeRecord(selected);
+        },
         leave,
         dispose() {
             renderer.setAnimationLoop(null);
@@ -742,10 +995,13 @@ export async function createWorld({
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('keyup', onKeyUp);
             window.removeEventListener('blur', releaseKeys);
+            window.removeEventListener('pagehide', saveChairYaw);
+            saveChairYaw();
             player.dispose();
             screen.dispose();
             game.dispose();
             guitarSound.dispose();
+            playback.dispose();
             room.ink.dispose();
             disposeObject(scene);
             gradientMap.dispose();

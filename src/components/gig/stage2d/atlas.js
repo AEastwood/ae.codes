@@ -1,4 +1,4 @@
-import { BAR_SECONDS, barPosition } from '../gigMaths';
+import { barPosition } from '../gigMaths';
 
 /*
   The character sprite atlas: hand-drawn body frames for each dance loop and the drop jump, plus
@@ -10,7 +10,6 @@ import { BAR_SECONDS, barPosition } from '../gigMaths';
 export const ATLAS_VERSION = 1;
 export const LOOP_NAMES = ['Idle', 'Groove', 'Sing', 'Hype'];
 export const DROP_NAME = 'DropJump';
-export const MOUTH_NAMES = ['closed', 'small', 'open', 'round', 'wide'];
 
 // Mouth openness below which the body's own closed mouth shows, and below which it's only slightly open
 export const MOUTH_SHUT = 0.12;
@@ -176,9 +175,6 @@ export function mouthPatchFor({ open, width }) {
 export function framePointOnPage(frame, [x, y]) {
     return [frame.rect[0] + x - frame.offset[0], frame.rect[1] + y - frame.offset[1]];
 }
-
-// How long a loop takes at the song's tempo, for anything that wants to know without the bar maths
-export const loopSeconds = (clip) => (clip.bars || 1) * BAR_SECONDS;
 
 async function defaultFetchJson(url) {
     const response = await fetch(url);

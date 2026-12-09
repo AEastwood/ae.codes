@@ -44,10 +44,10 @@ function placeholder(gradientMap) {
     return group;
 }
 
-function createButtonReach(model) {
-    const upper = model.getObjectByName('upperarm_R');
-    const forearm = model.getObjectByName('forearm_R');
-    const hand = model.getObjectByName('hand_R');
+function createArmReach(model, side) {
+    const upper = model.getObjectByName(`upperarm_${side}`);
+    const forearm = model.getObjectByName(`forearm_${side}`);
+    const hand = model.getObjectByName(`hand_${side}`);
     if (!upper || !forearm || !hand) return null;
 
     const shoulder = new THREE.Vector3();
@@ -62,7 +62,6 @@ function createButtonReach(model) {
     const handRest = new THREE.Quaternion();
     const parentRotation = new THREE.Quaternion();
     const correction = new THREE.Quaternion();
-    const towardWall = new THREE.Vector3(0, 0, -1);
     let posed = false;
 
     // The arm and hand bones point along their local Y axes.
@@ -81,7 +80,7 @@ function createButtonReach(model) {
             hand.quaternion.copy(handRest);
             posed = false;
         },
-        pose(target, weight) {
+        pose(target, weight, handDirection, elbowDirection) {
             upperRest.copy(upper.quaternion);
             forearmRest.copy(forearm.quaternion);
             handRest.copy(hand.quaternion);
@@ -93,14 +92,14 @@ function createButtonReach(model) {
             reach.subVectors(target, shoulder);
             const distance = THREE.MathUtils.clamp(reach.length(), Math.abs(upperLength - lowerLength) + 0.001, upperLength + lowerLength - 0.001);
             reach.normalize();
-            // Keep the elbow below and to the right of the reach line.
-            bend.set(0.5, -1, 0).addScaledVector(reach, -bend.dot(reach)).normalize();
+            // Choose the elbow plane while keeping both bone lengths intact.
+            bend.copy(elbowDirection).addScaledVector(reach, -elbowDirection.dot(reach)).normalize();
             const along = (upperLength ** 2 - lowerLength ** 2 + distance ** 2) / (2 * distance);
             const across = Math.sqrt(Math.max(0, upperLength ** 2 - along ** 2));
             bend.multiplyScalar(across).addScaledVector(reach, along);
             aimBone(upper, bend);
             aimBone(forearm, reach.multiplyScalar(distance).sub(bend));
-            aimBone(hand, towardWall);
+            aimBone(hand, handDirection);
             upper.quaternion.slerp(upperRest, 1 - weight);
             forearm.quaternion.slerp(forearmRest, 1 - weight);
             hand.quaternion.slerp(handRest, 1 - weight);
@@ -183,13 +182,20 @@ export function createPlayer(asset, gradientMap) {
     model.add(grip);
 
     const state = { walkWeight: 0, sitWeight: 0, blinkIn: nextBlinkDelay(), blinkAge: Infinity };
-    const buttonReach = createButtonReach(model);
+    const rightArm = createArmReach(model, 'R');
+    const leftArm = createArmReach(model, 'L');
+    const recordArms = [[-1, rightArm], [1, leftArm]];
+    const towardWall = new THREE.Vector3(0, 0, -1);
+    const buttonElbow = new THREE.Vector3(0.5, -1, 0);
+    const wristTarget = new THREE.Vector3();
+    const handDirection = new THREE.Vector3();
+    const elbowDirection = new THREE.Vector3();
 
     /*
-      sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the sofa
+      sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the chair
       playing: { hold, strum, fret }, each 0..1, while he has the guitar
     */
-    function update(dt, speed, sitting = 0, playing = null, pressing = null) {
+    function update(dt, speed, sitting = 0, playing = null, pressing = null, sleeve = null) {
         state.walkWeight = approach(state.walkWeight, speed > 0.05 ? 1 : 0, 6, dt);
         state.sitWeight = sit ? sitting : 0;
         const hold = guitar && playing ? playing.hold : 0;
@@ -203,9 +209,21 @@ export function createPlayer(asset, gradientMap) {
         guitar?.setEffectiveWeight(hold);
         strum?.setEffectiveWeight(hold * (playing?.strum ?? 0));
         fret?.setEffectiveWeight(hold * (playing?.fret ?? 0));
-        buttonReach?.reset();
+        rightArm?.reset();
+        leftArm?.reset();
         mixer.update(dt);
-        if (pressing?.weight > 0) buttonReach?.pose(pressing.target, pressing.weight);
+        if (pressing?.weight > 0) {
+            rightArm?.pose(pressing.target, pressing.weight, pressing.direction ?? towardWall, pressing.elbow ?? buttonElbow);
+        }
+        if (sleeve) {
+            for (const [side, arm] of recordArms) {
+                // Wrists sit below the sleeve so the hands cradle its bottom corners.
+                sleeve.localToWorld(wristTarget.set(side * 0.2, -0.23, -0.071));
+                handDirection.set(-side * 0.29, 0.85, 0.42).applyQuaternion(holder.quaternion);
+                elbowDirection.set(side * 0.7, -1, 0).applyQuaternion(holder.quaternion);
+                arm?.pose(wristTarget, 1, handDirection, elbowDirection);
+            }
+        }
 
         state.blinkIn -= dt;
         state.blinkAge += dt;

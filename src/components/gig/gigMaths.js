@@ -10,8 +10,6 @@ export const BAR_SECONDS = BEAT_SECONDS * 4;
 // The beat grid's first beat isn't a downbeat: bars start on beat `DOWNBEAT` of the grid
 export const BAR_START = FIRST_BEAT + (DOWNBEAT * BEAT_SECONDS);
 
-export const LOOP_CLIPS = ['Idle', 'Groove', 'Sing', 'Hype'];
-export const DROP_CLIP = 'DropJump';
 // Intensity (0-1) above which the band is going full tilt
 export const HYPE_INTENSITY = 0.82;
 // Intensity above which a sung part counts as a big chorus moment rather than a verse

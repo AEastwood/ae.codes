@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import demonDaysPoster from '../assets/gorillaz-demon-days.png';
 import { buildPurpleGuitar } from './guitar/instrument';
+import { RECORDS } from './records';
 import { createOutlineMaterial, hullGeometry } from './toon';
 
 /*
@@ -19,10 +20,12 @@ export const HIDDEN_LAYER = 1;
 
 export const BOUNDS = { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 };
 
-const DESK = { x: 1.1, width: 2.65, depth: 0.76, top: 1.02 };
+const DESK = { x: 0.6, width: 2.25, depth: 0.76, top: 0.82 };
+const TURNTABLE = { x: W / 2 - 0.53, z: 0.03 };
+const TURNTABLE_SPEAKER_SPACING = 1.095;
 const WALL_EQUALIZER = { x: 0.28, y: 1.72, width: 1.96 };
 // XG49WCR active panel: 32:9 with an 1800 mm horizontal curve.
-const SCREEN = { width: 1.17, height: 1.17 * 9 / 32, radius: 1.8, y: 1.36, z: BACK + 0.235 };
+const SCREEN = { width: 1.17, height: 1.17 * 9 / 32, radius: 1.8, y: DESK.top + 0.34, z: BACK + 0.235 };
 
 const screenCurve = (x) => SCREEN.radius - Math.sqrt(SCREEN.radius ** 2 - x ** 2);
 
@@ -36,7 +39,7 @@ function curveMonitor(geometry) {
 const COLOURS = {
     wall: '#5a4766', wallTrim: '#3b2d45', floor: '#8a5a3c', ink: '#060d0d',
     deskTop: '#7a4b2e', metal: '#262c31', plastic: '#1b1f22', bezel: '#14181a',
-    sofa: '#c9902e', sofaDark: '#a87320', cushion: '#368d82', rug: '#2c6f68', rugEdge: '#e2dccb',
+    rug: '#2c6f68', rugEdge: '#e2dccb',
     wood: '#9b6a43', woodDark: '#5e3b24', pot: '#b4602c', leaf: '#3f8f3a', leafDark: '#2b6a2c',
     lampShade: '#f2e3c2', amp: '#1d1d1f', ampGrille: '#3a3a3c', guitar: '#c0392b', curtain: '#8e3b46', blindCase: '#e8e4da',
 };
@@ -658,12 +661,12 @@ function buildDesk(root, kit, terminalTexture) {
     const mouse = kit.sphere(computer, 0.035, COLOURS.plastic, { x: x + 0.36, y: top + 0.012, z: BACK + 0.6, sx: 0.8, sy: 0.45, sz: 1.2 });
     kit.cylinder(desk, 0.11, 0.11, 0.004, '#30383c', { x: x + 0.36, y: top + 0.002, z: BACK + 0.6, outline: false }, 24);
 
-    const tower = buildPcTower(desk, kit, x + 1.02, top, BACK + 0.38, rgb, accent);
+    const tower = buildPcTower(desk, kit, x + 0.91, top, BACK + 0.38, rgb, accent);
 
     const speakers = buildDeskAudio(desk, kit, x, top, top - topThickness, zc + depth / 2);
 
     // Keep the lamp at the far end, clear of the monitor when the camera moves in.
-    const lampX = x - 1.06;
+    const lampX = x - 0.93;
     const lampZ = BACK + 0.2;
     const lampBase = kit.cylinder(desk, 0.07, 0.08, 0.025, COLOURS.metal, { x: lampX, y: top + 0.012, z: lampZ });
     kit.cylinder(desk, 0.012, 0.012, 0.42, COLOURS.metal, { x: lampX - 0.03, y: top + 0.21, z: lampZ, rz: 0.15 });
@@ -686,12 +689,11 @@ function buildDesk(root, kit, terminalTexture) {
     desk.add(glow);
 
     return {
-        computer,
         targets: [housing, screen, keyboard, mouse, ...tower],
         screen,
         collider: { minX: x - width / 2, maxX: x + width / 2, minZ: BACK, maxZ: BACK + depth + 0.02 },
-        standPoint: new THREE.Vector3(x, 0, BACK + depth + 0.44),
-        standYaw: Math.PI,
+        standPoint: new THREE.Vector3(x - 0.68, 0, BACK + depth + 0.44),
+        standYaw: 2.65,
         screenCentre: new THREE.Vector3(x, SCREEN.y, sz),
         screenNormal: new THREE.Vector3(0, 0, 1),
         screenSize: { width: housingWidth, height: housingHeight, frontOffset: screenCurve(housingWidth / 2) },
@@ -869,7 +871,7 @@ function buildWallClock(mounts, kit) {
     return update;
 }
 
-function buildBackWallDecor(mounts, kit) {
+function buildBackWallDecor(mounts) {
     const neon = new THREE.Mesh(
         new THREE.PlaneGeometry(1.5, 0.42),
         new THREE.MeshBasicMaterial({ map: neonTexture(), transparent: true, toneMapped: false, depthWrite: false }),
@@ -880,14 +882,6 @@ function buildBackWallDecor(mounts, kit) {
     neonLight.position.set(DESK.x, 2.4, BACK + 0.4);
     mounts.parent.add(neonLight);
 
-    // A few framed records
-    ['#f2c94c', '#5fd3c7', '#ff6fae'].forEach((label, i) => {
-        const rx = 2.95 + (i % 2) * 0.55;
-        const ry = 1.35 + i * 0.42;
-        kit.box(mounts, 0.42, 0.42, 0.03, COLOURS.rugEdge, { x: rx, y: ry, z: BACK + 0.016 });
-        kit.cylinder(mounts, 0.17, 0.17, 0.01, '#101214', { x: rx, y: ry, z: BACK + 0.036, rx: Math.PI / 2, outline: false }, 28);
-        kit.cylinder(mounts, 0.055, 0.055, 0.012, label, { x: rx, y: ry, z: BACK + 0.037, rx: Math.PI / 2, outline: false }, 20);
-    });
 }
 
 function poster(mounts, kind, x, y, z, ry, width = 0.6) {
@@ -945,7 +939,7 @@ function buildMusicCorner(root, kit) {
     const corner = new THREE.Group();
     // Never hidden: the guitar is thin enough that it doesn't get in the way
     root.add(corner);
-    // Amp against the right wall at the sofa's end, guitar in the front corner beyond it
+    // Amp against the right wall, guitar in the front corner beyond it
     const ax = W / 2 - 0.2;
     const az = 2.35;
     kit.box(corner, 0.34, 0.5, 0.58, COLOURS.amp, { x: ax, y: 0.25, z: az });
@@ -991,13 +985,13 @@ function buildMusicCorner(root, kit) {
 }
 
 /*
-  The left wall faces the sofa across the room: a big TV on the wall, a low console under it, and the
+  The left wall has a big TV on the wall, a low console under it, and the
   Xbox (a Series X: a plain black tower with the green-lit vent on top) plugged in, its cable running
   up the wall into the TV.
 */
 function buildMediaWall(root, kit, tvTexture) {
     const wall = -W / 2;
-    const zc = 0.7;                       // in line with the sofa
+    const zc = 0.7;
     const tvY = 1.6;
     const screen = { width: 2.3, height: 1.29 };
 
@@ -1057,7 +1051,6 @@ function buildMediaWall(root, kit, tvTexture) {
         id: 'tv',
         kind: 'tv',
         targets: [glass, xbox, pad],
-        // Standing by the console still offers a game: he goes and sits down for it
         standPoint: new THREE.Vector3(wall + depth + 0.5, 0, zc),
         standYaw: -Math.PI / 2,
         anchor: new THREE.Vector3(wall + 0.1, tvY + screen.height / 2 + 0.2, zc),
@@ -1069,72 +1062,279 @@ function buildMediaWall(root, kit, tvTexture) {
     return { tv, collider: { minX: wall, maxX: wall + depth + 0.04, minZ: zc - length / 2, maxZ: zc + length / 2 } };
 }
 
-function buildLounge(root, kit) {
-    const lounge = new THREE.Group();
-    root.add(lounge);
-    const x1 = W / 2;
-    const depth = 0.92;
-    const len = 2.3;
-    const zc = 0.7;
-    const cx = x1 - depth / 2;
-    kit.box(lounge, depth, 0.3, len, COLOURS.sofaDark, { x: cx, y: 0.2, z: zc });
+function buildOfficeChair(root, kit) {
+    const x = DESK.x;
+    const z = BACK + 1.75;
+    const chair = new THREE.Group();
+    chair.name = 'office chair';
+    chair.position.set(x, 0, z);
+    root.add(chair);
+    const swivel = new THREE.Group();
+    swivel.rotation.y = Math.PI;
+    chair.add(swivel);
+    kit.cylinder(chair, 0.048, 0.065, 0.33, '#292a30', { y: 0.25 });
+    for (let index = 0; index < 5; index += 1) {
+        const leg = new THREE.Group();
+        leg.rotation.y = index * Math.PI * 2 / 5;
+        chair.add(leg);
+        kit.box(leg, 0.058, 0.045, 0.32, '#292a30', { y: 0.092, z: 0.16, rx: 0.14 });
+        kit.cylinder(leg, 0.036, 0.036, 0.044, '#14151a', { y: 0.039, z: 0.32, rz: Math.PI / 2 }, 16);
+    }
+    const seat = kit.sphere(swivel, 1, '#282931', { y: 0.46, z: 0.018, sx: 0.3, sy: 0.085, sz: 0.31 });
+    const back = kit.sphere(swivel, 1, '#26272d', { y: 0.88, z: -0.264, sx: 0.29, sy: 0.49, sz: 0.077, rx: -0.1 });
+    kit.sphere(swivel, 1, '#3b3c44', { y: 1.165, z: -0.233, sx: 0.21, sy: 0.157, sz: 0.077 });
+    kit.sphere(swivel, 1, '#34363f', { y: 0.82, z: -0.198, sx: 0.207, sy: 0.29, sz: 0.068 });
     for (const side of [-1, 1]) {
-        kit.box(lounge, depth - 0.25, 0.16, len / 2 - 0.18, COLOURS.sofa, { x: cx - 0.08, y: 0.43, z: zc + side * (len / 4 - 0.045) });
-        kit.box(lounge, depth, 0.58, 0.2, COLOURS.sofa, { x: cx, y: 0.34, z: zc + side * (len / 2 - 0.1) });
+        kit.sphere(swivel, 1, '#2e3038', { x: side * 0.221, y: 0.89, z: -0.202, sx: 0.062, sy: 0.37, sz: 0.086 });
+        kit.box(swivel, 0.045, 0.21, 0.045, '#24252e', { x: side * 0.295, y: 0.55, z: 0.08, rx: -0.22 });
+        kit.sphere(swivel, 1, '#3a3c45', { x: side * 0.295, y: 0.66, z: 0.052, sx: 0.06, sy: 0.032, sz: 0.207 });
     }
-    kit.box(lounge, 0.24, 0.62, len - 0.4, COLOURS.sofa, { x: x1 - 0.14, y: 0.61, z: zc });
-    for (const leg of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
-        kit.cylinder(lounge, 0.025, 0.02, 0.06, COLOURS.woodDark, { x: cx + leg[0] * (depth / 2 - 0.08), y: 0.03, z: zc + leg[1] * (len / 2 - 0.08), outline: false }, 8);
-    }
-    kit.box(lounge, 0.1, 0.34, 0.34, COLOURS.cushion, { x: x1 - 0.32, y: 0.66, z: zc - 0.6, rx: 0.15, rz: 0.25 });
-    kit.box(lounge, 0.1, 0.3, 0.3, '#f2c94c', { x: x1 - 0.32, y: 0.64, z: zc + 0.55, rx: -0.1, rz: 0.25 });
-
-    // Floor lamp in the back corner
-    const lx = x1 - 0.45;
-    const lz = BACK + 0.45;
-    const lamp = new THREE.Group();
-    root.add(lamp);
-    kit.cylinder(lamp, 0.16, 0.18, 0.04, COLOURS.metal, { x: lx, y: 0.02, z: lz });
-    const pole = kit.cylinder(lamp, 0.015, 0.015, 1.55, COLOURS.metal, { x: lx, y: 0.8, z: lz }, 8);
-    const shade = new THREE.CylinderGeometry(0.17, 0.26, 0.32, 24, 1, true);
-    const shadeMaterial = kit.toon(COLOURS.lampShade, { side: THREE.DoubleSide, emissive: '#5a3a10' });
-    const shadeMesh = kit.part(lamp, shade, COLOURS.lampShade, { x: lx, y: 1.68, z: lz, material: shadeMaterial });
-    const light = new THREE.PointLight(0xffc27a, 4, 6, 1.4);
-    light.position.set(lx, 1.6, lz);
-    root.add(light);
-    const floorLamp = lightSwitch('floor-lamp', 'lamp', [shadeMesh, pole], light, shadeMaterial, {
-        standPoint: new THREE.Vector3(lx - 0.55, 0, lz + 0.6),
-        standYaw: Math.atan2(0.55, -0.6),
-        anchor: new THREE.Vector3(lx, 2.05, lz),
-    });
-
-    // Somewhere to sit: one place on each cushion, facing into the room
-    const seats = [-1, 1].map((side) => {
-        const z = zc + side * (len / 4 - 0.045);
-        const cushion = lounge.children.find((child) => Math.abs(child.position.z - z) < 0.01 && Math.abs(child.position.y - 0.43) < 0.01);
-        return {
-            id: `seat-${side < 0 ? 'left' : 'right'}`,
-            kind: 'seat',
-            targets: [cushion],
-            seatPoint: new THREE.Vector3(x1 - 0.64, 0, z),
-            standPoint: new THREE.Vector3(x1 - depth - 0.42, 0, z),
-            standYaw: -Math.PI / 2,
-            anchor: new THREE.Vector3(x1 - 0.64, 1.45, z),
-            label: () => 'Sit down',
-        };
-    });
-    lamp.userData.occluder = true;
-    lamp.userData.keepWhenWallDrops = true;   // stays when its wall drops; only goes if it's in front of me
-    lounge.userData.occluder = true;
-    lounge.userData.keepWhenWallDrops = true;   // stays when its wall drops; only goes if it's in front of me
     return {
-        colliders: [
-            { minX: x1 - depth, maxX: x1, minZ: zc - len / 2, maxZ: zc + len / 2 },
-            { minX: lx - 0.2, maxX: lx + 0.2, minZ: lz - 0.2, maxZ: lz + 0.2 },
-        ],
-        floorLamp,
-        seats,
+        id: 'office-chair', kind: 'seat', targets: [seat, back],
+        seatPoint: new THREE.Vector3(x, 0, z), standPoint: new THREE.Vector3(x, 0, z - 0.66), standYaw: Math.PI,
+        setYaw(yaw) {
+            swivel.rotation.y = yaw;
+            this.standYaw = yaw;
+            this.standPoint.set(x + Math.sin(yaw) * 0.66, 0, z + Math.cos(yaw) * 0.66);
+        },
+        anchor: new THREE.Vector3(x, 1.48, z), label: () => 'Sit in office chair',
+        collider: { minX: x - 0.27, maxX: x + 0.27, minZ: z - 0.27, maxZ: z + 0.27 },
     };
+}
+
+function buildRecordCrate(root, kit) {
+    const x = W / 2 - 0.60;
+    const z = BACK + 0.60;
+    const yaw = -Math.PI / 4;
+    const crate = new THREE.Group();
+    crate.name = 'record collection crate';
+    crate.position.set(x, 0, z);
+    crate.rotation.y = yaw;
+    root.add(crate);
+    kit.box(crate, 0.59, 0.065, 0.67, '#543b2c', { y: 0.064 });
+    const front = kit.box(crate, 0.59, 0.245, 0.045, '#97694b', { y: 0.196, z: 0.31 });
+    kit.box(crate, 0.59, 0.35, 0.045, '#775039', { y: 0.239, z: -0.31 });
+    for (const side of [-1, 1]) {
+        for (let slat = 0; slat < 3; slat += 1) {
+            kit.box(crate, 0.044, 0.086, 0.62, '#97694b', { x: side * 0.274, y: 0.122 + slat * 0.095 });
+        }
+        for (const z of [-0.28, 0.28]) kit.box(crate, 0.052, 0.34, 0.048, '#60412f', { x: side * 0.273, y: 0.204, z });
+    }
+
+    const loader = new THREE.TextureLoader();
+    const records = RECORDS.map((record, index) => {
+        const texture = loader.load(record.cover);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const album = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+        const edge = new THREE.MeshBasicMaterial({ color: '#28262b' });
+        const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.39 / record.aspect, 0.012), [edge, edge, edge, edge, album, album]);
+        sleeve.name = record.album;
+        const mount = new THREE.Group();
+        mount.position.set(0, 0.29 + index * 0.009, 0.221 - index * 0.048);
+        mount.rotation.x = -0.16;
+        crate.add(mount);
+        mount.add(sleeve);
+        return { record, texture, sleeve, mount };
+    });
+    return {
+        id: 'record-crate', kind: 'crate', targets: [front, ...records.map(({ sleeve }) => sleeve)], records,
+        standPoint: new THREE.Vector3(x + Math.sin(yaw) * 0.95, 0, z + Math.cos(yaw) * 0.95), standYaw: yaw + Math.PI,
+        anchor: new THREE.Vector3(x, 0.79, z), label: () => 'Browse records',
+        collider: { minX: x - 0.44, maxX: x + 0.44, minZ: z - 0.44, maxZ: z + 0.44 },
+    };
+}
+
+function buildTurntableDisplay(station, kit) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 170;
+    const ctx = canvas.getContext('2d');
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const displayX = 0.302;
+    const displayZ = 0.055;
+    kit.box(station, 0.22, 0.012, 0.092, '#15161d', { x: displayX, y: 1.09, z: displayZ });
+    kit.part(station, new THREE.PlaneGeometry(0.204, 0.078), null, {
+        x: displayX, y: 1.097, z: displayZ, rx: -Math.PI / 2,
+        material: new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }), outline: false,
+    });
+
+    const timecode = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    let last;
+    return (track, position, duration) => {
+        const hasDuration = Number.isFinite(duration) && duration > 0;
+        const seconds = track && hasDuration ? Math.floor(position) : 0;
+        const total = track && hasDuration ? Math.ceil(duration) : 0;
+        const progress = total ? Math.round(472 * THREE.MathUtils.clamp(position / duration, 0, 1)) : 0;
+        const key = `${track ?? ''}|${seconds}|${total}|${progress}`;
+        if (last === key) return;
+        last = key;
+
+        ctx.fillStyle = '#141d22';
+        ctx.fillRect(0, 0, 512, 170);
+        ctx.fillStyle = '#e0f5ea';
+        ctx.font = 'bold 39px sans-serif';
+        ctx.fillText(track ?? 'No record loaded', 20, 59, 472);
+        ctx.fillStyle = '#344a4b';
+        ctx.fillRect(20, 85, 472, 15);
+        ctx.fillStyle = '#70dfb0';
+        ctx.fillRect(20, 85, progress, 15);
+        ctx.font = '30px monospace';
+        ctx.fillText(timecode(seconds), 20, 145);
+        ctx.textAlign = 'right';
+        ctx.fillText(total ? timecode(total) : '–:––', 492, 145);
+        ctx.textAlign = 'left';
+        texture.needsUpdate = true;
+    };
+}
+
+function buildTurntable(root, kit) {
+    const { x, z } = TURNTABLE;
+    const station = new THREE.Group();
+    station.name = 'vinyl player';
+    station.position.set(x, 0, z);
+    station.rotation.y = -Math.PI / 2;
+    root.add(station);
+    kit.box(station, 1.42, 0.065, 0.77, COLOURS.deskTop, { y: 0.94 });
+    for (const side of [-1, 1]) {
+        kit.box(station, 0.065, 0.9, 0.61, '#252730', { x: side * 0.59, y: 0.45 });
+    }
+
+    const plinth = kit.box(station, 0.91, 0.095, 0.61, '#694730', { y: 1.025 });
+    kit.box(station, 0.88, 0.015, 0.58, '#292830', { y: 1.076 });
+    const platterX = -0.152;
+    kit.cylinder(station, 0.218, 0.218, 0.029, '#777981', { x: platterX, y: 1.094, z: -0.035 }, 48);
+    kit.cylinder(station, 0.204, 0.204, 0.012, '#18191f', { x: platterX, y: 1.111, z: -0.035 }, 48);
+    kit.cylinder(station, 0.008, 0.008, 0.016, '#a6a7ae', { x: platterX, y: 1.123, z: -0.035 }, 16);
+    const platter = new THREE.Group();
+    platter.position.set(platterX, 1.124, -0.035);
+    station.add(platter);
+    kit.cylinder(platter, 0.198, 0.198, 0.009, '#11121a', {}, 48);
+    kit.cylinder(platter, 0.175, 0.175, 0.002, '#202129', { y: 0.005, outline: false }, 48);
+    const platterLabel = new THREE.Mesh(new THREE.CircleGeometry(0.056, 32), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+    platterLabel.rotation.x = -Math.PI / 2;
+    platterLabel.position.y = 0.007;
+    platter.add(platterLabel);
+    platter.visible = false;
+
+    const controls = [];
+    const control = (mesh, name, label) => {
+        mesh.userData.turntableControl = { name, label };
+        controls.push(mesh);
+        return mesh;
+    };
+    const tonearm = new THREE.Group();
+    tonearm.position.set(0.163, 1.156, -0.192);
+    station.add(tonearm);
+    kit.cylinder(station, 0.041, 0.048, 0.06, '#626471', { x: 0.163, y: 1.119, z: -0.192 }, 24);
+    kit.box(tonearm, 0.012, 0.012, 0.29, '#b7b5b8', { z: 0.122 });
+    const needle = control(kit.box(tonearm, 0.033, 0.016, 0.044, '#282a33', { y: -0.012, z: 0.264 }), 'needle', 'Lift or lower the tonearm');
+    let needleDown = false;
+
+    const lamp = kit.toon('#81ac89', { emissive: '#47dc84', emissiveIntensity: 0 });
+    const playButton = control(kit.cylinder(station, 0.029, 0.029, 0.013, null, {
+        x: 0.127, y: 1.09, z: 0.225, material: lamp,
+    }, 20), 'play', 'Play / pause');
+    kit.part(playButton, new THREE.CircleGeometry(0.012, 3), '#113022', { y: 0.008, rx: -Math.PI / 2, outline: false, cast: false });
+    control(kit.box(station, 0.053, 0.012, 0.035, '#b5785f', { x: 0.21, y: 1.09, z: 0.225 }), 'eject', 'Return record to crate');
+    const next = control(kit.box(station, 0.045, 0.012, 0.035, '#527aa3', { x: 0.275, y: 1.09, z: 0.225 }), 'next', 'Next track');
+    kit.part(next, new THREE.CircleGeometry(0.008, 3), '#ececf2', { x: -0.006, y: 0.007, rx: -Math.PI / 2, outline: false, cast: false });
+    kit.box(next, 0.003, 0.001, 0.014, '#ececf2', { x: 0.008, y: 0.007, outline: false, cast: false });
+    const volume = control(kit.cylinder(station, 0.029, 0.03, 0.028, '#6c6b78', {
+        x: 0.345, y: 1.098, z: 0.215,
+    }, 20), 'volume', 'Volume · drag up or down');
+    kit.box(volume, 0.007, 0.003, 0.014, '#ece9ee', { y: 0.015, z: 0.013, outline: false });
+    const updateDisplay = buildTurntableDisplay(station, kit);
+
+    return {
+        id: 'turntable', targets: [plinth], controls, platter, needle, playButton,
+        standPoint: new THREE.Vector3(x - 0.69, 0, z), standYaw: Math.PI / 2,
+        anchor: new THREE.Vector3(x, 1.47, z),
+        collider: { minX: x - 0.39, maxX: x + 0.39, minZ: z - 0.71, maxZ: z + 0.71 },
+        shot: {
+            centre: new THREE.Vector3(x, 1.085, z), normal: new THREE.Vector3(-0.63, 0.78, 0).normalize(),
+            size: { width: 1.2, height: 0.83 },
+        },
+        get needleDown() { return needleDown; },
+        setNeedle(progress) {
+            tonearm.rotation.y = -1.02 * progress;
+            needleDown = progress === 1;
+        },
+        load(texture) {
+            platterLabel.material.map = texture;
+            platterLabel.material.needsUpdate = true;
+            platter.visible = Boolean(texture);
+        },
+        update(playing, level, dt) {
+            lamp.emissiveIntensity = playing ? 0.85 : 0;
+            volume.rotation.y = (level - 0.5) * 4.6;
+            if (playing) platter.rotation.y -= dt * 3.49;
+        },
+        updateDisplay,
+    };
+}
+
+function buildTurntableSpeakers(root, kit) {
+    const x = TURNTABLE.x + 0.055;
+    const fabric = kit.toon('#27262b', { side: THREE.DoubleSide });
+    const darkFabric = kit.toon('#17171d', { side: THREE.DoubleSide });
+    const sideFabric = kit.toon('#202127', { side: THREE.DoubleSide });
+    const oak = kit.toon('#c7925e', { side: THREE.DoubleSide, emissive: '#8a5833', emissiveIntensity: 0.27 });
+    const aluminium = kit.toon('#b8b7be', { emissive: '#757581', emissiveIntensity: 0.18 });
+
+    // The alternating corners form the pinched, angular fabric panels on the front.
+    const front = [
+        [-0.31, 0.038, 0.27], [0.30, 0.038, 0.22], [0.215, 0.37, 0.20],
+        [0.24, 0.67, 0.21], [0.15, 0.98, 0.19], [0.20, 1.22, 0.08],
+        [-0.21, 1.25, 0.14], [-0.255, 0.94, 0.21], [-0.18, 0.68, 0.29], [-0.285, 0.32, 0.27],
+    ];
+    const lowerJoin = [0.055, 0.39, 0.309];
+    const upperJoin = [0.035, 0.965, 0.29];
+    const rear = front.map(([width, height], index) => [width * 0.78 - 0.027, height - (index === 5 ? 0.055 : 0.015), -0.21]);
+    const panels = [
+        { edge: [front[0], lowerJoin, front[1]], centre: [0.03, 0.147, 0.283], material: oak },
+        { edge: [front[0], front[9], front[8], lowerJoin], centre: [-0.16, 0.42, 0.318], material: darkFabric },
+        { edge: [front[1], lowerJoin, front[3], front[2]], centre: [0.225, 0.36, 0.255], material: fabric },
+        { edge: [lowerJoin, front[8], upperJoin, front[3]], centre: [0.037, 0.665, 0.363], material: darkFabric },
+        { edge: [front[8], front[7], front[6], upperJoin], centre: [-0.139, 0.98, 0.255], material: fabric },
+        { edge: [front[3], upperJoin, front[5], front[4]], centre: [0.16, 1.00, 0.252], material: sideFabric },
+        { edge: [front[6], front[5], upperJoin], centre: [-0.01, 1.15, 0.224], material: fabric },
+    ];
+
+    function surface(parent, edge, centre, material) {
+        const vertices = edge.flatMap((point, index) => [...point, ...edge[(index + 1) % edge.length], ...centre]);
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+        geometry.computeVertexNormals();
+        kit.part(parent, geometry, null, { material, outline: false });
+    }
+
+    return [-1, 1].map((side) => {
+        const z = TURNTABLE.z + side * TURNTABLE_SPEAKER_SPACING;
+        const speaker = new THREE.Group();
+        speaker.name = 'Beolab 90 speaker';
+        speaker.position.set(x, 0, z);
+        speaker.rotation.y = -Math.PI / 2 - side * 0.13;
+        root.add(speaker);
+
+        for (let index = 0; index < front.length; index += 1) {
+            const next = (index + 1) % front.length;
+            const edge = [front[index], front[next], rear[next], rear[index]];
+            const centre = edge.reduce((point, corner) => point.add(new THREE.Vector3(...corner)), new THREE.Vector3()).multiplyScalar(0.25);
+            surface(speaker, edge, centre.toArray(), sideFabric);
+        }
+        surface(speaker, rear, [-0.03, 0.65, -0.235], darkFabric);
+        for (const { edge, centre, material } of panels) surface(speaker, edge, centre, material);
+
+        for (const [from, to] of [[front[0], lowerJoin], [lowerJoin, front[1]], [lowerJoin, front[8]], [front[8], upperJoin], [upperJoin, front[3]], [front[3], lowerJoin]]) {
+            const start = new THREE.Vector3(...from);
+            const end = new THREE.Vector3(...to);
+            const seam = new THREE.LineCurve3(start, end);
+            kit.part(speaker, new THREE.TubeGeometry(seam, 1, 0.0045, 6, false), null, { material: aluminium, outline: false, cast: false });
+        }
+        kit.box(speaker, 0.5, 0.041, 0.38, '#141419', { y: 0.022, z: 0.01, outline: false });
+        return { minX: x - 0.30, maxX: x + 0.25, minZ: z - 0.33, maxZ: z + 0.33 };
+    });
 }
 
 function buildPlant(root, kit, x, z, scale = 1) {
@@ -1232,9 +1432,9 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     const byName = Object.fromEntries(walls.map((wall) => [wall.name, wall]));
     const blind = buildWindow(byName.back.mounts, kit);
     const updateClock = buildWallClock(byName.back.mounts, kit);
-    buildBackWallDecor(byName.back.mounts, kit);
-    poster(byName.right.mounts, 'hello', W / 2 - 0.01, 1.75, 0.15, -Math.PI / 2);
-    poster(byName.right.mounts, 'code', W / 2 - 0.01, 1.75, 1.25, -Math.PI / 2);
+    buildBackWallDecor(byName.back.mounts);
+    poster(byName.right.mounts, 'hello', W / 2 - 0.01, 1.84, TURNTABLE.z - TURNTABLE_SPEAKER_SPACING, -Math.PI / 2);
+    poster(byName.right.mounts, 'code', W / 2 - 0.01, 1.84, TURNTABLE.z + TURNTABLE_SPEAKER_SPACING, -Math.PI / 2);
     poster(byName.left.mounts, 'live', -W / 2 + 0.01, 1.7, 2.65, Math.PI / 2, 0.7);
     buildDoor(byName.front.mounts, kit);
     const updateEqualizer = buildWallEqualizer(byName.front.mounts, kit);
@@ -1243,14 +1443,20 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     poster(byName.front.mounts, 'gorillaz', posterX, WALL_EQUALIZER.y, D / 2 - 0.025, Math.PI, 0.76);
 
     const desk = buildDesk(root, kit, terminalTexture);
-    const lounge = buildLounge(root, kit);
+    const chair = buildOfficeChair(root, kit);
+    const turntable = buildTurntable(root, kit);
+    const crate = buildRecordCrate(root, kit);
+    const speakerColliders = buildTurntableSpeakers(root, kit);
     const media = buildMediaWall(root, kit, tvTexture);
     const music = buildMusicCorner(root, kit);
     const colliders = [
         desk.collider,
         buildBookshelf(root, kit),
         music.collider,
-        ...lounge.colliders,
+        crate.collider,
+        chair.collider,
+        turntable.collider,
+        ...speakerColliders,
         buildPlant(root, kit, -W / 2 + 0.5, BACK + 0.5, 1.1),
         buildPlant(root, kit, -W / 2 + 0.45, 2.65, 0.9),
         media.collider,
@@ -1278,12 +1484,12 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     for (const wall of walls) wall.mounts.traverse((object) => { object.castShadow = false; });
 
     // Everything you can walk up to and use, besides the computer
-    const interactions = [desk.lamp, lounge.floorLamp, blind, ...lounge.seats, media.tv, music.guitar];
+    const interactions = [desk.lamp, blind, chair, turntable, crate, media.tv, music.guitar];
     for (const interaction of interactions) {
         for (const target of interaction.targets) target.userData.interaction = interaction.id;
     }
 
-    return { root, walls, desk, colliders, occluders, interactions, blind, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
+    return { root, walls, desk, chair, turntable, crate, colliders, occluders, interactions, blind, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
 }
 
 // Drops any wall the camera is behind (or nearly) down to a stub, raises the rest back up
@@ -1307,7 +1513,7 @@ const hitPoint = new THREE.Vector3();
 export function updateOccluders(occluders, cameraPosition, points) {
     for (const occluder of occluders) {
         let blocking = occluder.against.some((wall) => wall.cut > 0.5);
-        // Never the thing I'm in (sat on the sofa)
+        // Keep props visible when the character is inside their bounds.
         const [me] = points;
         const { min, max } = occluder.box;
         const inside = me && me.x > min.x && me.x < max.x && me.z > min.z && me.z < max.z;
