@@ -4,6 +4,7 @@ import { createDesktopScreen } from './desktop/desktopScreen';
 import { projectMonitor } from './desktop/monitorProjection';
 import { soundFor, STYLES } from './guitar/music';
 import { createGuitarSound } from './guitar/sound';
+import { createHauntingSound, createKnockSequence } from './hauntedDoor';
 import { createGame } from './xbox/game';
 import { HEIGHT as TV_HEIGHT, WIDTH as TV_WIDTH } from './xbox/runner';
 import {
@@ -31,6 +32,8 @@ const viewFov = (aspect) => Math.min(78, (2 * Math.atan(Math.tan((FOV * Math.PI)
 const FOCUS_SECONDS = 1.1;
 const NEAR_DESK = 0.75;            // how close (to the desk's edge) before "use computer" shows
 const NEAR_THING = 0.9;            // how close to a lamp, the blind remote or a seat before its prompt shows
+const DOOR_RAPS = [0.18, 0.31, 0.48];
+const DOOR_KNOCK_SECONDS = 0.68;
 const SIT_SECONDS = 0.7;
 const CHAIR_YAW_KEY = 'ae.codes:chair-yaw';
 const BLIND_REACH_SECONDS = 0.34;
@@ -113,7 +116,8 @@ export async function createWorld({
     }
     scene.add(room.root);
 
-    scene.add(new THREE.HemisphereLight(0xa9b8ff, 0x3b2a24, 1.5));
+    const ambient = new THREE.HemisphereLight(0xa9b8ff, 0x3b2a24, 1.5);
+    scene.add(ambient);
     const key = new THREE.DirectionalLight(0xfff1dc, 1.7);
     key.position.set(3.5, 9, 5.5);
     key.target.position.set(0, 0, -0.5);
@@ -130,8 +134,9 @@ export async function createWorld({
     scene.add(player.object);
 
     // Where he is, and where he's going if he's walking himself somewhere
+    const spawn = new THREE.Vector3(-0.6, 0, 1.6);
     const me = {
-        position: new THREE.Vector3(-0.6, 0, 1.6),
+        position: spawn.clone(),
         yaw: 0.7,
         speed: 0,
         goal: null,          // { point, then, stuck }
@@ -141,6 +146,10 @@ export async function createWorld({
         guitar: { t: 0, strumAge: Infinity, strumSize: 1, fret: 0, fretTo: 0, style: STYLES[0], up: false, lastAt: -Infinity },
     };
     player.object.position.copy(me.position);
+    const knockOnDoor = createKnockSequence();
+    const ghostSound = createHauntingSound();
+    let knocking = null;
+    let encounter = null;
 
     let carriedRecord = null;
     let loadedRecord = null;
@@ -223,11 +232,13 @@ export async function createWorld({
     const interactables = things.flatMap((thing) => thing.targets);
     const roaming = () => mode === 'explore' || mode === 'approach' || mode === 'sit';
     const withGuitar = () => mode === 'guitarfocus' || mode === 'guitar' || mode === 'guitarleave';
+    const canUse = (thing) => thing !== room.door || !room.door.haunting.sealed;
     // What a click on the scene landed on, if it's something to use
     const thingHit = () => {
         const hit = raycaster.intersectObjects(interactables, false)
             .find(({ object }) => isShown(object));
-        return hit ? thingById[hit.object.userData.interaction] : null;
+        const thing = hit ? thingById[hit.object.userData.interaction] : null;
+        return canUse(thing) ? thing : null;
     };
     const clickables = [];
     room.root.traverse((object) => {
@@ -261,6 +272,7 @@ export async function createWorld({
         let best = null;
         let bestDistance = Infinity;
         for (const thing of things) {
+            if (!canUse(thing)) continue;
             const distance = Math.hypot(thing.standPoint.x - me.position.x, thing.standPoint.z - me.position.z);
             const inReach = thing === computer ? nearDesk() : distance < NEAR_THING;
             if (inReach && distance < bestDistance) {
@@ -322,7 +334,8 @@ export async function createWorld({
             standUp();
             return;
         }
-        if (!thing || (mode !== 'explore' && mode !== 'approach')) return;
+        if (!thing || !canUse(thing) || (mode !== 'explore' && mode !== 'approach')) return;
+        if (thing === room.door) ghostSound.enable();
         setMode('approach');
         const chair = thing === computer ? room.chair : thing.kind === 'seat' ? thing : null;
         walkTo(chair?.standPoint ?? thing.standPoint, thing.id, chair ? chairApproach(chair) : []);
@@ -344,6 +357,10 @@ export async function createWorld({
             if (thing === computer) faceDesk();
             releaseKeys();
             setMode('sit');
+        } else if (thing === room.door) {
+            releaseKeys();
+            knocking = { age: 0 };
+            setMode('knocking');
         } else if (thing.kind === 'tv') {
             view.shot = room.tv;
             setMode('tvfocus');
@@ -637,7 +654,7 @@ export async function createWorld({
             me.goal = null;
             return;
         }
-        if ((event.code === 'KeyE' || event.code === 'Enter') && nearestThing()) {
+        if (!event.repeat && (event.code === 'KeyE' || event.code === 'Enter') && nearestThing()) {
             event.preventDefault();
             interact();
         }
@@ -854,14 +871,102 @@ export async function createWorld({
 
         const playing = withGuitar() ? moveGuitar(dt) : null;
         player.object.position.copy(me.position);
-        player.object.rotation.y = me.yaw;
-        const pressing = moveBlindPress(dt) ?? moveRecordCue(dt);
+        player.object.rotation.set(0, me.yaw, 0);
+        const pressing = moveBlindPress(dt) ?? moveRecordCue(dt) ?? moveDoorKnock(dt);
         const sleeve = carriedRecord?.sleeve;
         if (sleeve) {
             if (!recordCue) sleeve.position.y = 1.04 - sitting * 0.34;
             sleeve.visible = !playing && !pressing;
         }
-        player.update(dt, direction ? me.speed : 0, sitting, playing, pressing, sleeve?.visible ? sleeve : null);
+        const age = encounter?.hunt ? encounter.age : 0;
+        const buckle = THREE.MathUtils.smoothstep(age, 2.41, 2.65) * (1 - THREE.MathUtils.smoothstep(age, 2.77, 3.12));
+        const recovery = THREE.MathUtils.smoothstep(age, 4.64, 5.32) * (1 - THREE.MathUtils.smoothstep(age, 5.32, 6.04));
+        const onSide = THREE.MathUtils.smoothstep(age, 2.77, 3.12) * (1 - THREE.MathUtils.smoothstep(age, 4.64, 5.32));
+        player.update(dt, direction ? me.speed : 0, Math.max(sitting, buckle * 0.8 + onSide * 0.16 + recovery * 0.75), playing, pressing, sleeve?.visible ? sleeve : null);
+    }
+
+    function moveDoorKnock(dt) {
+        if (!knocking) return null;
+        const previous = knocking.age;
+        knocking.age += dt;
+        for (const rap of DOOR_RAPS) {
+            if (previous < rap && knocking.age >= rap) ghostSound.play('knock');
+        }
+        const reach = easeInOutCubic(THREE.MathUtils.clamp(Math.min(knocking.age, DOOR_KNOCK_SECONDS - knocking.age) / 0.16, 0, 1));
+        const recoil = Math.min(...DOOR_RAPS.map((rap) => Math.abs(knocking.age - rap)));
+        const weight = reach * (1 - Math.min(1, recoil / 0.061) * 0.28);
+        if (knocking.age >= DOOR_KNOCK_SECONDS) {
+            knocking = null;
+            const event = knockOnDoor();
+            if (event === 'knock') setMode('explore');
+            else {
+                encounter = { hunt: event === 'hunt', age: 0, respawned: false };
+                ghostSound.play(event);
+                setMode('haunted');
+            }
+        }
+        return { target: room.door.knuckle, weight };
+    }
+
+    function updateHaunting(dt) {
+        if (!encounter) return;
+        const cue = encounter;
+        cue.age += dt;
+        const { age, hunt } = cue;
+        const ramp = (from, to) => easeInOutCubic(THREE.MathUtils.clamp((age - from) / (to - from), 0, 1));
+        const darkness = ramp(0.12, 0.53) * (1 - ramp(hunt ? 3.4 : 2.35, hunt ? 3.75 : 3.05));
+        const cut = hunt ? ramp(2.76, 3.02) * (1 - ramp(3.55, 4.08)) : 0;
+        const snap = hunt ? ramp(2.32, 2.43) : 0;
+        if (hunt && snap > 0 && !cue.snapped) {
+            cue.snapped = true;
+            ghostSound.play('snap');
+        }
+        if (hunt && age >= 3.15 && !cue.respawned) {
+            cue.respawned = true;
+            me.position.copy(spawn);
+            me.yaw = 0.7;
+            view.target.set(spawn.x, 1.15, spawn.z);
+            room.door.haunting.unlock();
+        }
+        if (hunt && age >= 4.04 && age < 5.05) setMode('hauntwake');
+        if (mode === 'hauntwake' && age >= 5.05) setMode('haunted');
+        if (hunt) {
+            const fall = ramp(2.49, 3.00);
+            const sitUp = ramp(4.64, 5.32);
+            const stand = ramp(5.32, 6.06);
+            const side = fall * (1 - sitUp);
+            player.object.rotateZ(1.57 * side);
+            player.object.rotateX(0.40 * sitUp * (1 - stand));
+            player.object.position.x -= side * 0.33;
+            player.object.position.z -= fall * (1 - stand) * 0.16;
+            if (cue.respawned) {
+                player.twistNeck?.(Math.sin(age * 6) * 0.17 * ramp(3.7, 4.35) * (1 - sitUp));
+            } else {
+                player.twistNeck?.(snap * (1 - fall * 0.75));
+                player.braceForImpact?.(ramp(2.09, 2.25) * (1 - ramp(2.45, 2.67)));
+            }
+            player.settleOnFloor?.(ramp(2.46, 2.76) * (1 - stand));
+            cue.wakeBlend = cue.respawned ? 1 - ramp(5.67, 6.22) : 0;
+        }
+        ambient.intensity = 1.5 - darkness * 1.25;
+        key.intensity = 1.7 * (1 - darkness);
+        canvas.style.filter = `brightness(${(1 - darkness * 0.49) * (1 - cut)})`;
+        const threat = hunt ? ramp(1.62, 2.45) : 0;
+        const peek = ramp(0.85, 1.38) * (1 - ramp(hunt ? 1.48 : 1.85, hunt ? 1.92 : 2.37));
+        const doorOpening = hunt
+            ? ramp(0.68, 1.59) * (1 - ramp(2.98, 3.16))
+            : 0.31 * ramp(0.56, 1.02) * (1 - ramp(2.16, 2.68));
+        room.door.open(doorOpening);
+        const apparition = hunt ? ramp(0.82, 1.2) * (1 - ramp(2.93, 3.17)) : peek;
+        room.door.haunting.show(apparition, threat * 1.12, age, peek);
+        cue.cameraBlend = cue.respawned ? 0 : ramp(0, 0.65) * (hunt ? 1 : 1 - ramp(2.36, 3.16));
+        cue.impact = hunt && !cue.respawned ? ramp(2.05, 2.4) : 0;
+        cue.recoil = hunt && !cue.respawned ? ramp(2.32, 2.45) * (1 - ramp(2.59, 2.87)) : 0;
+        if (age >= (hunt ? 6.23 : 3.2)) {
+            canvas.style.filter = '';
+            encounter = null;
+            setMode('explore');
+        }
     }
 
     function moveCamera(dt) {
@@ -894,7 +999,21 @@ export async function createWorld({
         const t = easeInOutCubic(view.focus);
         camera.position.lerpVectors(followPosition, shotPosition, t);
         look.lerpVectors(view.target, shot.centre, t);
+        if (encounter) {
+            camera.position.lerp(room.door.cameraPosition, encounter.cameraBlend);
+            look.lerp(room.door.anchor, encounter.cameraBlend);
+            if (encounter.impact) {
+                camera.position.lerp(shotPosition.set(me.position.x + 0.68, 1.59, me.position.z - 0.94), encounter.impact);
+                look.lerp(followTarget.set(me.position.x, 1.57 + encounter.recoil * 0.53, me.position.z + 0.02), encounter.impact);
+            }
+            if (encounter.wakeBlend) {
+                const rise = THREE.MathUtils.smoothstep(encounter.age, 4.64, 6.06);
+                camera.position.lerp(shotPosition.set(spawn.x - 1.8, 2.05, spawn.z - 1.6), encounter.wakeBlend);
+                look.lerp(followTarget.set(spawn.x - 0.69 * (1 - rise), 0.39 + rise * 0.74, spawn.z + 0.34 * (1 - rise)), encounter.wakeBlend);
+            }
+        }
         camera.lookAt(look);
+        if (encounter?.recoil) camera.rotateZ(-encounter.recoil * 0.19);
         // The renderer only refreshes this when it draws; the prompt and the desk overlay are placed from it
         // before that, so without this they trail the camera by a frame and swim whenever it moves
         camera.updateMatrixWorld();
@@ -971,6 +1090,7 @@ export async function createWorld({
         const dt = Math.min((now - last) / 1000, 0.05);
         last = now;
         moveMe(dt);
+        updateHaunting(dt);
         moveCamera(dt);
         updateWalls(room.walls, camera.position, dt);
         room.blind.update(dt);
@@ -1026,6 +1146,8 @@ export async function createWorld({
             screen.dispose();
             game.dispose();
             guitarSound.dispose();
+            ghostSound.dispose();
+            room.door.haunting.dispose();
             playback.dispose();
             room.ink.dispose();
             disposeObject(scene);

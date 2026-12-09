@@ -204,6 +204,12 @@ export default function World() {
 
             <h1 className="sr-only">Adam Eastwood</h1>
 
+            {mode === 'hauntwake' && (
+                <p role="status" className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 rounded-md bg-black/75 px-4 py-2 text-sm text-white">
+                    What the fuck…?
+                </p>
+            )}
+
             <button
                 ref={promptRef}
                 type="button"

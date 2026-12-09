@@ -190,12 +190,32 @@ export function createPlayer(asset, gradientMap) {
     const wristTarget = new THREE.Vector3();
     const handDirection = new THREE.Vector3();
     const elbowDirection = new THREE.Vector3();
+    const neck = model.getObjectByProperty('type', 'Bone')
+        ? model.getObjectByName('neck')
+        : null;
+    const neckRest = new THREE.Quaternion();
+    const neckTwist = new THREE.Quaternion();
+    const neckAngles = new THREE.Euler();
+    const floorContacts = [
+        ['hips', 0.13], ['chest', 0.14], ['head', 0.15],
+        ['hand_L', 0.048], ['hand_R', 0.048],
+        ['shin_L', 0.075], ['shin_R', 0.075], ['foot_L', 0.064], ['foot_R', 0.064],
+    ].flatMap(([name, padding]) => {
+        const bone = model.getObjectByName(name);
+        return bone ? [{ bone, padding }] : [];
+    });
+    const contactPosition = new THREE.Vector3();
+    let posedNeck = false;
 
     /*
       sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the chair
       playing: { hold, strum, fret }, each 0..1, while he has the guitar
     */
     function update(dt, speed, sitting = 0, playing = null, pressing = null, sleeve = null) {
+        if (posedNeck) {
+            neck.quaternion.copy(neckRest);
+            posedNeck = false;
+        }
         state.walkWeight = approach(state.walkWeight, speed > 0.05 ? 1 : 0, 6, dt);
         state.sitWeight = sit ? sitting : 0;
         const hold = guitar && playing ? playing.hold : 0;
@@ -239,6 +259,28 @@ export function createPlayer(asset, gradientMap) {
         object: holder,
         grip,
         update,
+        settleOnFloor(weight) {
+            if (!floorContacts.length || weight <= 0) return;
+            holder.updateMatrixWorld(true);
+            const bottom = Math.min(...floorContacts.map(({ bone, padding }) => bone.getWorldPosition(contactPosition).y - padding));
+            holder.position.y -= bottom * weight;
+        },
+        twistNeck(amount) {
+            if (!neck || !amount) return;
+            neckRest.copy(neck.quaternion);
+            neckAngles.set(-amount * 0.39, amount * 0.98, -amount * 0.55);
+            neck.quaternion.multiply(neckTwist.setFromEuler(neckAngles));
+            posedNeck = true;
+        },
+        braceForImpact(weight) {
+            if (weight <= 0) return;
+            for (const [side, arm] of recordArms) {
+                holder.localToWorld(wristTarget.set(side * 0.31, 1.48, 0.28));
+                handDirection.set(side * 0.2, 0.7, 0.4).applyQuaternion(holder.quaternion);
+                elbowDirection.set(side, -0.44, 0).applyQuaternion(holder.quaternion);
+                arm?.pose(wristTarget, weight, handDirection, elbowDirection);
+            }
+        },
         dispose() {
             mixer.stopAllAction();
             mixer.uncacheRoot(model);

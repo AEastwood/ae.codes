@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import demonDaysPoster from '../assets/gorillaz-demon-days.png';
+import manchesterWindow from '../assets/manchester-apartment-view.webp';
 import { buildPurpleGuitar } from './guitar/instrument';
+import { buildHaunting } from './hauntedDoor';
 import { RECORDS } from './records';
 import { createOutlineMaterial, hullGeometry } from './toon';
 
@@ -97,128 +99,49 @@ function floorTexture() {
     return texture;
 }
 
-function skyTexture() {
-    const random = seeded(11);
-    const texture = canvasTexture(1024, 512, (ctx, w, h) => {
-        const sky = ctx.createLinearGradient(0, 0, 0, h);
-        sky.addColorStop(0, '#070a22');
-        sky.addColorStop(0.55, '#1c1640');
-        sky.addColorStop(0.85, '#2a1f4d');
-        sky.addColorStop(1, '#6b3a5e');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#ffffff';
-        for (let i = 0; i < 260; i += 1) {
-            ctx.globalAlpha = 0.3 + random() * 0.7;
-            ctx.fillRect(random() * w, random() * h * 0.75, 1.5, 1.5);
-        }
-        ctx.globalAlpha = 1;
-        const mx = w * 0.62;
-        const my = h * 0.25;
-        ctx.fillStyle = '#f4ecc8';
-        ctx.beginPath();
-        ctx.arc(mx, my, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#1e1844';
-        ctx.beginPath();
-        ctx.arc(mx - 9, my - 4, 20, 0, Math.PI * 2);
-        ctx.fill();
-    });
-    texture.wrapS = THREE.RepeatWrapping;
-    return texture;
-}
-
-// One row of buildings on a clear background, with a solid band of street at the bottom
-function skylineTexture(seed, colour, lit, tallest) {
-    const random = seeded(seed);
-    const texture = canvasTexture(1024, 512, (ctx, w, h) => {
-        ctx.clearRect(0, 0, w, h);
-        const street = h * 0.12;
-        let x = 0;
-        while (x < w) {
-            const bw = 30 + random() * 70;
-            const bh = street + (h * tallest - street) * (0.35 + random() * 0.65);
-            ctx.fillStyle = colour;
-            ctx.fillRect(x, h - bh, bw, bh);
-            for (let wy = h - bh + 10; wy < h - street - 8; wy += 16) {
-                for (let wx = x + 6; wx < x + bw - 8; wx += 12) {
-                    if (random() < lit) {
-                        ctx.fillStyle = random() < 0.8 ? '#f2c94c' : '#5fd3c7';
-                        ctx.fillRect(wx, wy, 5, 7);
-                    }
-                }
-            }
-            x += bw + 3 + random() * 10;
-        }
-        ctx.fillStyle = colour;
-        ctx.fillRect(0, h - street, w, street);
-    });
-    texture.wrapS = THREE.RepeatWrapping;
-    return texture;
-}
-
-/*
-  The view out of the window: sky, a far skyline and a near one, each a picture at its own depth behind
-  the glass. The shader follows each view ray through the glass to each depth, so the layers slide past
-  one another as the camera moves, like a real window.
-*/
 function windowViewMaterial() {
-    // How far each layer slides (its depth behind the glass), its picture's width and height (m), and the
-    // picture's bottom edge below the glass centre. Laid out as seen from the usual camera angle (VIEW_SLOPE);
-    // the depths are kept shallow so panning shifts the city gently rather than swinging it about.
-    const layers = [
-        { map: skyTexture(), depth: 3, size: [12, 6], bottom: 4.15 },
-        { map: skylineTexture(5, '#241b40', 0.12, 0.8), depth: 1.2, size: [6, 3], bottom: 1.85 },
-        { map: skylineTexture(9, '#0d0a1a', 0.35, 0.75), depth: 0.5, size: [4, 2], bottom: 1.25 },
-    ];
-    const uniforms = {};
-    layers.forEach((layer, i) => {
-        uniforms[`map${i}`] = { value: layer.map };
-        uniforms[`layer${i}`] = { value: new THREE.Vector4(layer.depth, layer.size[0], layer.size[1], layer.bottom) };
-    });
+    const uniforms = {
+        panorama: { value: new THREE.TextureLoader().load(manchesterWindow, (texture) => {
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.anisotropy = 4;
+            uniforms.ready.value = 1;
+        }) },
+        ready: { value: 0 },
+    };
     return new THREE.ShaderMaterial({
         uniforms,
         vertexShader: /* glsl */ `
-            varying vec3 vPosition;
-            varying vec3 vCamera;
+            varying vec2 vUv;
+            varying vec3 vRay;
             void main() {
-                vPosition = position;
-                vCamera = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
+                vUv = uv;
+                vec3 localCamera = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
+                vRay = position - localCamera;
                 gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
             }
         `,
         fragmentShader: /* glsl */ `
-            uniform sampler2D map0;
-            uniform sampler2D map1;
-            uniform sampler2D map2;
-            uniform vec4 layer0;
-            uniform vec4 layer1;
-            uniform vec4 layer2;
-            varying vec3 vPosition;
-            varying vec3 vCamera;
-            const vec2 VIEW_SLOPE = vec2(0.0, -0.7);
-            vec4 sampleLayer(sampler2D map, vec4 layer, vec3 ray) {
-                // where the ray through this point of the glass meets a picture layer.x metres behind it
-                // measured from the usual downward view, so that's where the city sits as drawn
-                vec2 slope = ray.xy / max(-ray.z, 0.05) - VIEW_SLOPE;
-                vec2 hit = vPosition.xy + vec2(slope.x, slope.y * 0.5) * layer.x;
-                vec2 uv = vec2(hit.x / layer.y + 0.5, (hit.y + layer.w) / layer.z);
-                return texture2D(map, vec2(uv.x, clamp(uv.y, 0.002, 0.998)));
-            }
+            uniform sampler2D panorama;
+            uniform float ready;
+            varying vec2 vUv;
+            varying vec3 vRay;
             void main() {
-                vec3 ray = normalize(vPosition - vCamera);
-                vec3 colour = sampleLayer(map0, layer0, ray).rgb;
-                vec4 far = sampleLayer(map1, layer1, ray);
-                colour = mix(colour, far.rgb, far.a);
-                vec4 near = sampleLayer(map2, layer2, ray);
-                colour = mix(colour, near.rgb, near.a);
+                vec3 ray = normalize(vRay);
+                vec2 slope = clamp(ray.xy / max(0.15, -ray.z), -1.5, 1.5);
+                vec2 uv = vec2(0.57, 0.51) + (vUv - 0.5) * vec2(0.66, 0.80)
+                    + vec2(slope.x, slope.y + 0.7) * vec2(0.065, 0.07);
+                vec3 colour = mix(vec3(0.012, 0.022, 0.041), texture2D(panorama, uv).rgb * 0.81, ready);
+                float grazed = pow(1.0 - max(0.0, -ray.z), 2.1);
+                float reflectedRoomLight = exp(-9.0 * length(vUv - vec2(0.81 - slope.x * 0.09, 0.76)));
+                colour += vec3(0.17, 0.22, 0.32) * (grazed * 0.16 + reflectedRoomLight * 0.19);
+                float edge = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5));
+                colour *= 1.0 - smoothstep(0.467, 0.50, edge) * 0.25;
                 gl_FragColor = vec4(colour, 1.0);
                 #include <colorspace_fragment>
             }
         `,
     });
 }
-
 function neonTexture() {
     return canvasTexture(1024, 288, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h);
@@ -716,12 +639,22 @@ function buildWindow(mounts, kit) {
     const view = new THREE.Mesh(new THREE.PlaneGeometry(w, h), windowViewMaterial());
     view.position.set(cx, cy, z);
     mounts.add(view);
-    const frame = COLOURS.rugEdge;
-    kit.box(mounts, w + 0.16, 0.08, 0.1, frame, { x: cx, y: cy + h / 2 + 0.04, z: z + 0.03 });
-    kit.box(mounts, w + 0.3, 0.06, 0.2, frame, { x: cx, y: cy - h / 2 - 0.03, z: z + 0.08 });
-    for (const side of [-1, 1]) kit.box(mounts, 0.08, h, 0.1, frame, { x: cx + side * (w / 2 + 0.04), y: cy, z: z + 0.03 });
-    kit.box(mounts, 0.04, h, 0.05, frame, { x: cx, y: cy, z: z + 0.02, outline: false });
-    kit.box(mounts, w, 0.04, 0.05, frame, { x: cx, y: cy + 0.1, z: z + 0.02, outline: false });
+    const frame = '#dddcd6';
+    const gasket = '#34373c';
+    for (const side of [-1, 1]) {
+        const x = cx + side * (w / 2 + 0.025);
+        const y = cy + side * (h / 2 + 0.026);
+        kit.box(mounts, 0.067, h + 0.11, 0.102, frame, { x, y: cy, z: z + 0.041, outline: false });
+        kit.box(mounts, w + 0.117, 0.064, 0.102, frame, { x: cx, y, z: z + 0.041, outline: false });
+        kit.box(mounts, 0.019, h + 0.016, 0.023, gasket, { x: cx + side * (w / 2 - 0.014), y: cy, z: z + 0.016, outline: false });
+        kit.box(mounts, w - 0.011, 0.019, 0.023, gasket, { x: cx, y: cy + side * (h / 2 - 0.013), z: z + 0.016, outline: false });
+    }
+    kit.box(mounts, w + 0.17, 0.031, 0.174, '#d6d3c9', { x: cx, y: cy - h / 2 - 0.058, z: z + 0.066, outline: false });
+    kit.box(mounts, w + 0.177, 0.010, 0.014, '#eee8db', { x: cx, y: cy - h / 2 - 0.049, z: z + 0.151, outline: false });
+    kit.box(mounts, 0.033, h, 0.056, frame, { x: cx, y: cy, z: z + 0.034, outline: false });
+    kit.box(mounts, w, 0.030, 0.056, frame, { x: cx, y: cy + 0.1, z: z + 0.034, outline: false });
+    kit.box(mounts, 0.021, 0.092, 0.016, '#aeb6bd', { x: cx + 0.052, y: cy - 0.165, z: z + 0.069, outline: false });
+    kit.box(mounts, 0.015, 0.069, 0.022, '#e5e2d9', { x: cx + 0.052, y: cy - 0.18, z: z + 0.083, outline: false });
     const moon = new THREE.DirectionalLight(0x8fa6ff, 0.6);
     moon.position.set(cx, cy + 1, BACK - 2);
     moon.target.position.set(cx + 0.5, 0, BACK + 2);
@@ -731,7 +664,8 @@ function buildWindow(mounts, kit) {
     const topY = cy + h / 2 + 0.07;
     const drop = h + 0.07;               // stops just above the sill
     const bw = w + 0.24;
-    kit.box(mounts, bw + 0.08, 0.11, 0.13, COLOURS.blindCase, { x: cx, y: topY + 0.05, z: z + 0.1 });
+    kit.box(mounts, bw + 0.032, 0.062, 0.103, COLOURS.blindCase, { x: cx, y: topY + 0.030, z: z + 0.096, outline: false });
+    kit.box(mounts, bw + 0.008, 0.007, 0.009, '#857e72', { x: cx, y: topY + 0.007, z: z + 0.150, outline: false });
     const fabric = blindTexture();
     const panelGeometry = new THREE.BoxGeometry(bw, drop, 0.012);
     panelGeometry.translate(0, -drop / 2, 0);
@@ -784,10 +718,14 @@ function buildWindow(mounts, kit) {
 
 function blindTexture() {
     const texture = canvasTexture(64, 512, (ctx, w, h) => {
-        ctx.fillStyle = '#d9cfb8';
+        ctx.fillStyle = '#d4cbb8';
         ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(80, 60, 40, 0.18)';
-        for (let y = 0; y < h; y += 32) ctx.fillRect(0, y, w, 3);
+        for (let y = 0; y < h; y += 4) {
+            ctx.fillStyle = y % 8 ? '#8e816713' : '#e9e2d152';
+            ctx.fillRect(0, y, w, 1);
+        }
+        ctx.fillStyle = '#7468541a';
+        for (let x = 1; x < w; x += 3) ctx.fillRect(x, 0, 1, h);
     });
     texture.wrapT = THREE.RepeatWrapping;
     return texture;
@@ -1366,10 +1304,27 @@ function buildPlant(root, kit, x, z, scale = 1) {
 function buildDoor(mounts, kit) {
     const dx = -2.6;
     const z = D / 2 - 0.02;
-    kit.box(mounts, 0.95, 2.1, 0.05, COLOURS.wood, { x: dx, y: 1.05, z });
+    kit.box(mounts, 0.95, 2.1, 0.02, null, {
+        x: dx, y: 1.05, z, material: new THREE.MeshBasicMaterial({ color: '#04090d' }), outline: false, cast: false,
+    });
+    const hinge = new THREE.Group();
+    hinge.position.set(dx - 0.475, 0, z - 0.027);
+    mounts.add(hinge);
+    const panel = kit.box(hinge, 0.95, 2.1, 0.05, COLOURS.wood, { x: 0.475, y: 1.05 });
     kit.box(mounts, 1.1, 0.08, 0.1, COLOURS.rugEdge, { x: dx, y: 2.14, z });
     for (const side of [-1, 1]) kit.box(mounts, 0.08, 2.18, 0.1, COLOURS.rugEdge, { x: dx + side * 0.515, y: 1.09, z });
-    kit.sphere(mounts, 0.035, '#f2c94c', { x: dx + 0.36, y: 1.0, z: z - 0.05 });
+    const knob = kit.sphere(hinge, 0.035, '#f2c94c', { x: 0.835, y: 1, z: -0.04 });
+    const haunting = buildHaunting(mounts, dx, z, panel);
+    return {
+        id: 'door', targets: [panel, knob], label: () => 'Knock on door',
+        standPoint: new THREE.Vector3(dx, 0, z - 0.57),
+        standYaw: 0,
+        anchor: new THREE.Vector3(dx, 1.45, z - 0.08),
+        knuckle: new THREE.Vector3(dx + 0.17, 1.38, z - 0.11),
+        cameraPosition: new THREE.Vector3(dx + 1.59, 1.65, z - 2.56),
+        haunting,
+        open(amount) { hinge.rotation.y = amount * 1.37; },
+    };
 }
 
 function buildWallEqualizer(mounts, kit) {
@@ -1436,7 +1391,7 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     poster(byName.right.mounts, 'hello', W / 2 - 0.01, 1.84, TURNTABLE.z - TURNTABLE_SPEAKER_SPACING, -Math.PI / 2);
     poster(byName.right.mounts, 'code', W / 2 - 0.01, 1.84, TURNTABLE.z + TURNTABLE_SPEAKER_SPACING, -Math.PI / 2);
     poster(byName.left.mounts, 'live', -W / 2 + 0.01, 1.7, 2.65, Math.PI / 2, 0.7);
-    buildDoor(byName.front.mounts, kit);
+    const door = buildDoor(byName.front.mounts, kit);
     const updateEqualizer = buildWallEqualizer(byName.front.mounts, kit);
     const equalizerLeft = WALL_EQUALIZER.x + WALL_EQUALIZER.width / 2;
     const posterX = (equalizerLeft + W / 2) / 2;
@@ -1484,12 +1439,12 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     for (const wall of walls) wall.mounts.traverse((object) => { object.castShadow = false; });
 
     // Everything you can walk up to and use, besides the computer
-    const interactions = [desk.lamp, blind, chair, turntable, crate, media.tv, music.guitar];
+    const interactions = [desk.lamp, blind, chair, turntable, crate, media.tv, music.guitar, door];
     for (const interaction of interactions) {
         for (const target of interaction.targets) target.userData.interaction = interaction.id;
     }
 
-    return { root, walls, desk, chair, turntable, crate, colliders, occluders, interactions, blind, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
+    return { root, walls, desk, chair, turntable, crate, colliders, occluders, interactions, blind, door, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
 }
 
 // Drops any wall the camera is behind (or nearly) down to a stub, raises the rest back up
