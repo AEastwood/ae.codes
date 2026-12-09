@@ -5,6 +5,54 @@ const wrap = (angle) => THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI
 export const RACE_SPEED = 26;
 export const BOOST_SPEED = 36;
 export const SLOWED_SPEED = 11;
+export const driftBoost = (charge) => charge >= 0.88 ? 1.55 : charge >= 0.63 ? 1 : charge >= 0.38 ? 0.56 : 0;
+
+export function createDriftCharge() {
+    let charge = 0;
+    let turn = 0;
+    let straightTime = 0;
+    let spent = false;
+    let nextBoostAt = -Infinity;
+    let wasHeld = false;
+
+    return {
+        get charge() { return charge; },
+        clear() { charge = 0; wasHeld = false; },
+        step(dt, { held, steer, bend, distance, advance, grounded, onRoad }) {
+            const released = wasHeld && !held;
+            wasHeld = held;
+            const direction = Math.abs(bend) >= 0.16 ? Math.sign(bend) : 0;
+            if (direction && direction !== turn) {
+                charge = 0;
+                spent = false;
+                turn = direction;
+            }
+            straightTime = Math.abs(bend) < 0.1 ? straightTime + dt : 0;
+            if (straightTime > 0.24) {
+                turn = 0;
+                spent = false;
+            }
+            if (!grounded || !onRoad || spent || distance < nextBoostAt) {
+                charge = 0;
+                return 0;
+            }
+            if (released) {
+                const boost = driftBoost(charge);
+                charge = 0;
+                if (!boost || !turn) return 0;
+                spent = true;
+                nextBoostAt = distance + 28;
+                return boost;
+            }
+            if (held && direction && steer === direction && advance >= dt * 8) {
+                charge = Math.min(1, charge + dt * 0.88);
+            } else {
+                charge = Math.max(0, charge - dt * 1.8);
+            }
+            return 0;
+        },
+    };
+}
 
 export function createChairHandling(curve, length, widthAt, startDistance, startLane) {
     const count = Math.max(320, Math.ceil(length / 1.7));

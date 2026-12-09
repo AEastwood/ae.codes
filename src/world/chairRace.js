@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { disposeObject } from './toon';
 
 import { CIRCUITS, RACE_INTRO_SECONDS, RACE_LAPS, raceWidthAt, scaledCircuitPoints } from './chairCircuits';
-import { BOOST_SPEED, createChairHandling, RACE_SPEED, SLOWED_SPEED } from './chairHandling';
+import { BOOST_SPEED, createChairHandling, createDriftCharge, driftBoost, RACE_SPEED, SLOWED_SPEED } from './chairHandling';
 import { attachRaceModels } from './chairRaceModels';
 import { buildRaceScenery } from './chairRaceScenery';
 
@@ -12,7 +12,6 @@ const RIVALS = [
 const ITEMS = ['Turbo', 'Paper spill', 'Stapler'];
 const SIDES = [-1, 1];
 const SAMPLE_COUNT = 768;
-const driftBoost = (charge) => charge >= 0.88 ? 1.55 : charge >= 0.63 ? 1 : charge >= 0.38 ? 0.56 : 0;
 
 function ribbon(curve, length, inner, outer, height, material, alternate) {
     const positions = [];
@@ -148,6 +147,7 @@ export function createChairRace(circuitIndex, models) {
     const releaseModels = models ? attachRaceModels(racers, models) : null;
     const player = racers[0];
     const handling = createChairHandling(curve, length, widthAt, player.distance, player.lane);
+    const playerDrift = createDriftCharge();
     const tokens = [];
     const strips = [];
     const rampLength = 8;
@@ -236,7 +236,6 @@ export function createChairRace(circuitIndex, models) {
     const upcomingTangent = new THREE.Vector3();
     let elapsed = -3.25;
     let clock = 0;
-    let drift = 0;
     let boostLock = 0;
     let recovery = 0;
     let launchCharge = 0;
@@ -357,12 +356,8 @@ export function createChairRace(circuitIndex, models) {
             else if (launchCharge > 1.12) recovery = 0.66;
         }
         const steer = Number(keys.has('left')) - Number(keys.has('right'));
-        const drifting = keys.has('drift') && steer !== 0 && player.speed > 10 && !result && handling.state.lift === 0;
-        if (drifting) drift = Math.min(1, drift + dt * 0.88);
-        else if (drift > 0) {
-            player.boost = Math.max(player.boost, driftBoost(drift));
-            drift = 0;
-        }
+        const driftHeld = keys.has('drift');
+        const drifting = driftHeld && steer !== 0 && player.speed > 10 && !result && handling.state.lift === 0;
         if (elapsed >= 0) {
             if (!result) {
                 const before = player.distance;
@@ -375,6 +370,13 @@ export function createChairRace(circuitIndex, models) {
                 player.distance = handling.state.distance;
                 player.lane = handling.state.lane;
                 if (crossedRamp(before, player.distance, player.lane)) handling.launch(rampHeight);
+                const boost = playerDrift.step(dt, {
+                    held: driftHeld, steer, bend: cornerAt(player.distance - 3),
+                    distance: player.distance, advance: player.distance - before,
+                    grounded: handling.state.lift === 0,
+                    onRoad: Math.abs(player.lane) < widthAt(player.distance) - 0.4,
+                });
+                player.boost = Math.max(player.boost, boost);
             }
             for (const [index, rival] of racers.slice(1).entries()) {
                 const bend = cornerAt(rival.distance);
@@ -522,7 +524,7 @@ export function createChairRace(circuitIndex, models) {
                 if (action === 'item' && !keys.has(action)) activatePickup(player);
                 if (action === 'recover' && !keys.has(action) && !result && elapsed >= 0) {
                     handling.recover();
-                    drift = 0;
+                    playerDrift.clear();
                     player.boost = 0;
                     recovery = 1.15;
                 }
@@ -543,7 +545,8 @@ export function createChairRace(circuitIndex, models) {
                 position: order().indexOf(player) + 1, entrants: racers.length,
                 countdown: clock < RACE_INTRO_SECONDS ? null : elapsed < 0 ? Math.min(3, Math.ceil(-elapsed)) : elapsed < 0.65 ? 'GO' : null,
                 intro: clock < RACE_INTRO_SECONDS,
-                speed: Math.round(Math.abs(player.speed) * 3.6), item: player.item, drift, time: result?.time ?? Math.max(0, elapsed), best, result,
+                speed: Math.round(Math.abs(player.speed) * 3.6), item: player.item, drift: playerDrift.charge,
+                time: result?.time ?? Math.max(0, elapsed), best, result,
                 airborne: handling.state.lift > 0, gliding: handling.state.gliding,
                 warning: handling.wrongWay ? 'Wrong way' : recovery > 0 ? (elapsed < 0.66 ? 'Bad launch' : 'Rejoining track')
                     : launchHeld && elapsed < 0.9 ? 'Launch boost' : player.slipstream > 0.25 ? 'Slipstream' : null,

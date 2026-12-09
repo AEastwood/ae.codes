@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CIRCUITS, RACE_INTRO_SECONDS, RACE_LAPS, scaledCircuitPoints } from './chairCircuits';
 import { createChairRace } from './chairRace';
-import { createChairHandling, RACE_SPEED } from './chairHandling';
+import { createChairHandling, createDriftCharge, RACE_SPEED } from './chairHandling';
 
 it.each(CIRCUITS.map(({ name }, index) => [name, index]))('finishes all laps and saves a best time on %s', (_, index) => {
     const key = `ae.codes:chair-racing:grand-prix:${index}`;
@@ -158,4 +158,27 @@ it('lets the player win by timing the launch, lining up boosts and using pickups
         race.dispose();
         localStorage.removeItem('ae.codes:chair-racing:grand-prix:0');
     }
+});
+
+it('rewards a sustained corner drift once and rejects alternating steering', () => {
+    const drift = createDriftCharge();
+    let distance = 0;
+    const step = (bend, steer, held = true) =>
+        drift.step(0.05, { bend, steer, held, distance: ++distance, advance: 1, grounded: true, onRoad: true });
+
+    for (let frame = 0; frame < 100; frame += 1) {
+        expect(step(0, frame % 2 ? 1 : -1)).toBe(0);
+        expect(step(0, 0, false)).toBe(0);
+    }
+    for (let frame = 0; frame < 100; frame += 1) step(0.35, frame % 2 ? 1 : -1);
+    expect(step(0.35, 0, false)).toBe(0);
+
+    for (let frame = 0; frame < 17; frame += 1) step(0.35, 1);
+    expect(step(0.35, 0, false)).toBe(1);
+    for (let frame = 0; frame < 40; frame += 1) step(0.35, 1);
+    expect(step(0.35, 0, false)).toBe(0);
+
+    for (let frame = 0; frame < 9; frame += 1) step(0, 0, false);
+    for (let frame = 0; frame < 17; frame += 1) step(-0.35, -1);
+    expect(step(-0.35, 0, false)).toBe(1);
 });
