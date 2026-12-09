@@ -748,12 +748,13 @@ function buildWindow(mounts, kit) {
     const blind = {
         id: 'blind',
         targets: [remote, up, down],
-        standPoint: new THREE.Vector3(rx, 0, BACK + 0.6),
+        standPoint: new THREE.Vector3(rx - 0.14, 0, BACK + 0.47),
         standYaw: Math.PI,
         anchor: new THREE.Vector3(rx, ry + 0.3, BACK + 0.05),
         lowered: 0,                         // 0 rolled up .. 1 all the way down
         closing: false,
         label: () => (blind.closing ? 'Open blind' : 'Close blind'),
+        button: () => (blind.closing ? up : down),
         act() {
             blind.closing = !blind.closing;
         },

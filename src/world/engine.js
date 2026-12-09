@@ -31,6 +31,8 @@ const FOCUS_SECONDS = 1.1;
 const NEAR_DESK = 0.75;            // how close (to the desk's edge) before "use computer" shows
 const NEAR_THING = 0.9;            // how close to a lamp, the blind remote or a seat before its prompt shows
 const SIT_SECONDS = 0.7;
+const BLIND_REACH_SECONDS = 0.34;
+const BLIND_HOLD_SECONDS = 0.1;
 const TV_SIZE = { width: TV_WIDTH, height: TV_HEIGHT };
 // Playing guitar: the camera stands off a little to his right, framing him from the knees up
 const GUITAR_VIEW = { side: -0.45, height: 1.15, size: { width: 2.5, height: 2.1 } };
@@ -114,6 +116,7 @@ export async function createWorld({
         speed: 0,
         goal: null,          // { point, then, stuck }
         seat: null,          // { seat, t, rising } while sitting down, sat, or getting up
+        blindPress: null,
         playAfterSit: false, // walking over to the sofa to play the Xbox
         // With the guitar: how far picked up and turned round (0..1), and the hands
         guitar: { t: 0, strumAge: Infinity, strumSize: 1, fret: 0, fretTo: 0, style: STYLES[0], up: false, lastAt: -Infinity },
@@ -242,6 +245,12 @@ export async function createWorld({
             setMode('sit');
         } else if (thing.kind === 'guitar') {
             pickUpGuitar();
+        } else if (thing === room.blind) {
+            const button = thing.button();
+            const wristTarget = button.getWorldPosition(new THREE.Vector3());
+            wristTarget.z += 0.12;
+            me.blindPress = { button, wristTarget, restZ: button.position.z, age: 0 };
+            setMode('blindpress');
         } else {
             thing.act();
             setMode('explore');
@@ -496,6 +505,24 @@ export async function createWorld({
     let last = performance.now();
     let promptShown = null;
 
+    function moveBlindPress(dt) {
+        const press = me.blindPress;
+        if (!press) return null;
+        const releaseAt = BLIND_REACH_SECONDS + BLIND_HOLD_SECONDS;
+        const endAt = releaseAt + BLIND_REACH_SECONDS;
+        if (press.age < BLIND_REACH_SECONDS && press.age + dt >= BLIND_REACH_SECONDS) room.blind.act();
+        press.age += dt;
+        const extension = Math.min(press.age, endAt - press.age) / BLIND_REACH_SECONDS;
+        const weight = easeInOutCubic(THREE.MathUtils.clamp(extension, 0, 1));
+        const depression = 1 - Math.min(1, Math.max(BLIND_REACH_SECONDS - press.age, press.age - releaseAt, 0) / 0.05);
+        press.button.position.z = press.restZ - depression * 0.007;
+        if (press.age >= endAt) {
+            me.blindPress = null;
+            setMode('explore');
+        }
+        return { target: press.wristTarget, weight };
+    }
+
     function moveMe(dt) {
         let direction = null;
         if (mode === 'explore' || mode === 'approach') {
@@ -568,7 +595,7 @@ export async function createWorld({
         const playing = withGuitar() ? moveGuitar(dt) : null;
         player.object.position.copy(me.position);
         player.object.rotation.y = me.yaw;
-        player.update(dt, direction ? me.speed : 0, sitting, playing);
+        player.update(dt, direction ? me.speed : 0, sitting, playing, moveBlindPress(dt));
     }
 
     function moveCamera(dt) {

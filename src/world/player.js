@@ -44,6 +44,71 @@ function placeholder(gradientMap) {
     return group;
 }
 
+function createButtonReach(model) {
+    const upper = model.getObjectByName('upperarm_R');
+    const forearm = model.getObjectByName('forearm_R');
+    const hand = model.getObjectByName('hand_R');
+    if (!upper || !forearm || !hand) return null;
+
+    const shoulder = new THREE.Vector3();
+    const elbow = new THREE.Vector3();
+    const wrist = new THREE.Vector3();
+    const reach = new THREE.Vector3();
+    const bend = new THREE.Vector3();
+    const aim = new THREE.Vector3();
+    const current = new THREE.Vector3();
+    const upperRest = new THREE.Quaternion();
+    const forearmRest = new THREE.Quaternion();
+    const handRest = new THREE.Quaternion();
+    const parentRotation = new THREE.Quaternion();
+    const correction = new THREE.Quaternion();
+    const towardWall = new THREE.Vector3(0, 0, -1);
+    let posed = false;
+
+    // The arm and hand bones point along their local Y axes.
+    function aimBone(bone, direction) {
+        bone.parent.getWorldQuaternion(parentRotation).invert();
+        aim.copy(direction).normalize().applyQuaternion(parentRotation);
+        current.set(0, 1, 0).applyQuaternion(bone.quaternion);
+        bone.quaternion.premultiply(correction.setFromUnitVectors(current, aim));
+    }
+
+    return {
+        reset() {
+            if (!posed) return;
+            upper.quaternion.copy(upperRest);
+            forearm.quaternion.copy(forearmRest);
+            hand.quaternion.copy(handRest);
+            posed = false;
+        },
+        pose(target, weight) {
+            upperRest.copy(upper.quaternion);
+            forearmRest.copy(forearm.quaternion);
+            handRest.copy(hand.quaternion);
+            upper.getWorldPosition(shoulder);
+            forearm.getWorldPosition(elbow);
+            hand.getWorldPosition(wrist);
+            const upperLength = shoulder.distanceTo(elbow);
+            const lowerLength = elbow.distanceTo(wrist);
+            reach.subVectors(target, shoulder);
+            const distance = THREE.MathUtils.clamp(reach.length(), Math.abs(upperLength - lowerLength) + 0.001, upperLength + lowerLength - 0.001);
+            reach.normalize();
+            // Keep the elbow below and to the right of the reach line.
+            bend.set(0.5, -1, 0).addScaledVector(reach, -bend.dot(reach)).normalize();
+            const along = (upperLength ** 2 - lowerLength ** 2 + distance ** 2) / (2 * distance);
+            const across = Math.sqrt(Math.max(0, upperLength ** 2 - along ** 2));
+            bend.multiplyScalar(across).addScaledVector(reach, along);
+            aimBone(upper, bend);
+            aimBone(forearm, reach.multiplyScalar(distance).sub(bend));
+            aimBone(hand, towardWall);
+            upper.quaternion.slerp(upperRest, 1 - weight);
+            forearm.quaternion.slerp(forearmRest, 1 - weight);
+            hand.quaternion.slerp(handRest, 1 - weight);
+            posed = true;
+        },
+    };
+}
+
 /*
   The walking me: the gig character with his Stand and Walk clips blended by speed, blinking now and
   then. The holder is what moves and turns; the model faces +z.
@@ -118,12 +183,13 @@ export function createPlayer(asset, gradientMap) {
     model.add(grip);
 
     const state = { walkWeight: 0, sitWeight: 0, blinkIn: nextBlinkDelay(), blinkAge: Infinity };
+    const buttonReach = createButtonReach(model);
 
     /*
       sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the sofa
       playing: { hold, strum, fret }, each 0..1, while he has the guitar
     */
-    function update(dt, speed, sitting = 0, playing = null) {
+    function update(dt, speed, sitting = 0, playing = null, pressing = null) {
         state.walkWeight = approach(state.walkWeight, speed > 0.05 ? 1 : 0, 6, dt);
         state.sitWeight = sit ? sitting : 0;
         const hold = guitar && playing ? playing.hold : 0;
@@ -137,7 +203,9 @@ export function createPlayer(asset, gradientMap) {
         guitar?.setEffectiveWeight(hold);
         strum?.setEffectiveWeight(hold * (playing?.strum ?? 0));
         fret?.setEffectiveWeight(hold * (playing?.fret ?? 0));
+        buttonReach?.reset();
         mixer.update(dt);
+        if (pressing?.weight > 0) buttonReach?.pose(pressing.target, pressing.weight);
 
         state.blinkIn -= dt;
         state.blinkAge += dt;
