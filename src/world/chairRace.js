@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { disposeObject } from './toon';
 
 import { CIRCUITS, RACE_INTRO_SECONDS, RACE_LAPS, raceWidthAt, scaledCircuitPoints } from './chairCircuits';
-import { createChairHandling } from './chairHandling';
+import { BOOST_SPEED, createChairHandling, RACE_SPEED, SLOWED_SPEED } from './chairHandling';
 import { attachRaceModels } from './chairRaceModels';
 import { buildRaceScenery } from './chairRaceScenery';
 
@@ -12,6 +12,7 @@ const RIVALS = [
 const ITEMS = ['Turbo', 'Paper spill', 'Stapler'];
 const SIDES = [-1, 1];
 const SAMPLE_COUNT = 768;
+const driftBoost = (charge) => charge >= 0.88 ? 1.55 : charge >= 0.63 ? 1 : charge >= 0.38 ? 0.56 : 0;
 
 function ribbon(curve, length, inner, outer, height, material, alternate) {
     const positions = [];
@@ -140,7 +141,9 @@ export function createChairRace(circuitIndex, models) {
         model.add(glider);
         scene.add(model);
         return { model, trail, glider, distance: index ? -3.2 : -8,
-            lane: index === 1 ? 1.7 : index === 2 ? -1.7 : 0, speed: 0, boost: 0, slow: 0, finish: null, airTime: null };
+            lane: index === 1 ? 1.7 : index === 2 ? -1.7 : 0, speed: 0, boost: 0, slow: 0,
+            item: null, useAt: 0, drift: 0, lean: 0, laneTarget: 0, reconsiderAt: 0,
+            slipstream: 0, draftReadyAt: 0, finish: null, airTime: null };
     });
     const releaseModels = models ? attachRaceModels(racers, models) : null;
     const player = racers[0];
@@ -206,6 +209,7 @@ export function createChairRace(circuitIndex, models) {
             tokens.push({ mesh, height: mesh.position.y, distance, lane, reset: 0 });
         }
         const pad = new THREE.Group();
+        pad.name = 'Boost pad';
         const lane = row % 2 ? -3.3 : 3.3;
         const distance = (fraction + 0.055) * length;
         trackPose(distance, lane, pad);
@@ -233,7 +237,6 @@ export function createChairRace(circuitIndex, models) {
     let elapsed = -3.25;
     let clock = 0;
     let drift = 0;
-    let item = null;
     let boostLock = 0;
     let recovery = 0;
     let launchCharge = 0;
@@ -266,24 +269,80 @@ export function createChairRace(circuitIndex, models) {
         // The race can still run without access to storage.
     }
 
-    function activatePickup() {
-        if (!item || result || elapsed < 0) return;
-        if (item === 'Turbo') player.boost = 1.65;
-        if (item === 'Stapler') {
-            const target = racers.slice(1).filter((racer) => racer.distance > player.distance && racer.finish === null)
+    function activatePickup(owner) {
+        if (!owner.item || result || elapsed < 0) return;
+        if (owner.item === 'Turbo') owner.boost = 1.65;
+        if (owner.item === 'Stapler') {
+            const target = racers.filter((racer) => racer.distance > owner.distance && racer.finish === null)
                 .sort((a, b) => a.distance - b.distance)[0];
             if (target) target.slow = 1.6;
-            else player.boost = 0.85;
+            else owner.boost = 0.85;
         }
-        if (item === 'Paper spill') {
+        if (owner.item === 'Paper spill') {
             const mesh = new THREE.Group();
-            const distance = player.distance - 4.5;
-            trackPose(distance, player.lane, mesh);
+            const distance = owner.distance - 4.5;
+            trackPose(distance, owner.lane, mesh);
             part(mesh, cube, paper, 0, 0.023, 0, 1.3, 0.027, 1.1).rotation.y = 0.28;
             scene.add(mesh);
-            hazards.push({ mesh, distance, lane: player.lane, expires: clock + 15 });
+            hazards.push({ owner, mesh, distance, lane: owner.lane, expires: clock + 15 });
         }
-        item = null;
+        owner.item = null;
+    }
+
+    const grounded = (racer) => racer === player ? handling.state.lift < 0.3 : racer.airTime === null;
+
+    function closestAhead(racer, range) {
+        let nearest = null;
+        let distance = range;
+        for (const other of racers) {
+            if (other === racer || other.finish !== null || !grounded(other)) continue;
+            const separation = gap(other.distance, racer.distance);
+            if (separation <= 0 || separation >= distance) continue;
+            nearest = other;
+            distance = separation;
+        }
+        return nearest;
+    }
+
+    function updateSlipstream(racer, dt) {
+        if (racer.finish !== null || clock < racer.draftReadyAt) return;
+        const leader = closestAhead(racer, 13);
+        const drafting = leader && grounded(racer) && !racer.slow && racer.speed > 17
+            && gap(leader.distance, racer.distance) > 2.6 && Math.abs(leader.lane - racer.lane) < 1.05;
+        racer.slipstream = Math.max(0, racer.slipstream + (drafting ? dt : -dt * 2));
+        if (racer.slipstream >= 0.8) {
+            racer.boost = Math.max(racer.boost, 0.62);
+            racer.slipstream = 0;
+            racer.draftReadyAt = clock + 2.6;
+        }
+    }
+
+    function chooseRivalLane(rival, index, bend, ahead) {
+        const width = widthAt(rival.distance + 13);
+        const racingLine = (bend * 0.70 + (index === 0 ? 0.13 : -0.13)) * (width - 1);
+        const lanes = [racingLine, -width * 0.57, 0, width * 0.57];
+        const pad = !rival.boost && strips.find((strip) => {
+            const offset = gap(strip.distance, rival.distance);
+            return offset > 6 && offset < 32 && Math.abs(strip.lane - rival.lane) < offset * 0.30;
+        });
+        const pickup = !rival.item && tokens.find((token) => {
+            const offset = gap(token.distance, rival.distance);
+            return token.reset <= clock && offset > 6 && offset < 24 && Math.abs(token.lane - rival.lane) < offset * 0.29;
+        });
+        if (pad) lanes.push(pad.lane);
+        if (pickup) lanes.push(pickup.lane);
+        const score = (lane) => {
+            let cost = Math.abs(lane - racingLine) * 0.22 + Math.abs(lane - rival.lane) * 0.21;
+            if (ahead && Math.abs(lane - ahead.lane) < 1.45) cost += 7;
+            if (pad && Math.abs(lane - pad.lane) < 0.8) cost -= 5;
+            if (pickup && Math.abs(lane - pickup.lane) < 0.7) cost -= 1.9;
+            for (const hazard of hazards) {
+                const offset = gap(hazard.distance, rival.distance);
+                if (hazard.owner !== rival && offset > 0 && offset < 24 && Math.abs(hazard.lane - lane) < 1.45) cost += 12;
+            }
+            return cost;
+        };
+        return THREE.MathUtils.clamp(lanes.reduce((best, lane) => score(lane) < score(best) ? lane : best), -width + 0.9, width - 0.9);
     }
 
     function step(dt) {
@@ -301,9 +360,7 @@ export function createChairRace(circuitIndex, models) {
         const drifting = keys.has('drift') && steer !== 0 && player.speed > 10 && !result && handling.state.lift === 0;
         if (drifting) drift = Math.min(1, drift + dt * 0.88);
         else if (drift > 0) {
-            if (drift >= 0.88) player.boost = 1.55;
-            else if (drift >= 0.63) player.boost = 1.0;
-            else if (drift >= 0.38) player.boost = 0.56;
+            player.boost = Math.max(player.boost, driftBoost(drift));
             drift = 0;
         }
         if (elapsed >= 0) {
@@ -320,11 +377,35 @@ export function createChairRace(circuitIndex, models) {
                 if (crossedRamp(before, player.distance, player.lane)) handling.launch(rampHeight);
             }
             for (const [index, rival] of racers.slice(1).entries()) {
-                const wantedLane = Math.sin(rival.distance * 0.016 + index * 1.65) * (widthAt(rival.distance) - 1.35);
-                rival.lane = THREE.MathUtils.lerp(rival.lane, wantedLane, Math.min(1, dt * 1.25));
-                const pace = 22.4 + index * 1.2 + Math.sin(clock * 0.77 + index * 2) * 1.4
-                    + (rival.boost ? 5 : 0) - Math.abs(cornerAt(rival.distance)) * 10;
-                rival.speed = THREE.MathUtils.lerp(rival.speed, rival.slow ? 8 : pace, Math.min(1, dt * 1.7));
+                const bend = cornerAt(rival.distance);
+                const cornering = Math.abs(bend);
+                const driftingRival = rival.finish === null && rival.airTime === null && !rival.slow
+                    && rival.speed > 16 && cornering > (rival.drift ? 0.20 : 0.29);
+                if (driftingRival) rival.drift = Math.min(1, rival.drift + dt * 0.88);
+                else if (rival.drift > 0) {
+                    rival.boost = Math.max(rival.boost, driftBoost(rival.drift));
+                    rival.drift = 0;
+                }
+                rival.lean = THREE.MathUtils.lerp(rival.lean, driftingRival ? -Math.sign(bend) * 0.24 : 0, Math.min(1, dt * 6));
+                const ahead = closestAhead(rival, 16);
+                if (clock >= rival.reconsiderAt) {
+                    rival.laneTarget = chooseRivalLane(rival, index, bend, ahead);
+                    rival.reconsiderAt = clock + 0.20;
+                }
+                rival.lane += THREE.MathUtils.clamp(rival.laneTarget - rival.lane, -dt * 5.3, dt * 5.3);
+                if (rival.item && rival.finish === null && grounded(rival) && clock >= rival.useAt) {
+                    const useful = rival.item === 'Turbo' ? !rival.boost && cornering < 0.22
+                        : rival.item === 'Stapler' ? Boolean(closestAhead(rival, 38))
+                            : racers.some((other) => other !== rival && gap(rival.distance, other.distance) > 5
+                                && gap(rival.distance, other.distance) < 23 && Math.abs(other.lane - rival.lane) < 1.5);
+                    if (useful) activatePickup(rival);
+                    else if (clock - rival.useAt > 8) rival.item = null;
+                }
+                const pace = rival.boost ? BOOST_SPEED : RACE_SPEED - 0.15 + index * 0.75
+                    + Math.sin(clock * 0.77 + index * 2) * 0.65 - cornering * (driftingRival ? 2.2 : 3.6);
+                const blocked = ahead && gap(ahead.distance, rival.distance) < 3.2 && Math.abs(ahead.lane - rival.lane) < 0.75;
+                const target = rival.slow ? SLOWED_SPEED : blocked ? Math.min(pace, Math.max(8, ahead.speed - 1)) : pace;
+                rival.speed += THREE.MathUtils.clamp(target - rival.speed, -16 * dt, 14 * dt);
                 const before = rival.distance;
                 if (rival.finish === null) rival.distance += rival.speed * dt;
                 if (rival.airTime === null && crossedRamp(before, rival.distance, rival.lane)) rival.airTime = 0;
@@ -349,17 +430,24 @@ export function createChairRace(circuitIndex, models) {
                 }
             }
             for (const [index, token] of tokens.entries()) {
-                if (!result && !item && token.reset <= clock && Math.abs(gap(player.distance, token.distance)) < 1.3
-                    && Math.abs(player.lane - token.lane) < 0.95) {
-                    item = ITEMS[(index + Math.max(0, Math.floor(player.distance / length))) % ITEMS.length];
-                    token.reset = clock + 6;
-                }
+                if (result || token.reset > clock) continue;
+                const collector = racers.find((racer) => !racer.item && racer.finish === null
+                    && (racer === player ? handling.state.lift < 1.35 : racer.airTime === null)
+                    && Math.abs(gap(racer.distance, token.distance)) < 1.3 && Math.abs(racer.lane - token.lane) < 0.95);
+                if (!collector) continue;
+                collector.item = ITEMS[(index + Math.max(0, Math.floor(collector.distance / length))) % ITEMS.length];
+                collector.useAt = clock + 0.9;
+                token.reset = clock + 6;
             }
             for (let i = hazards.length - 1; i >= 0; i -= 1) {
                 const hazard = hazards[i];
-                const hit = racers.slice(1).find((racer) => Math.abs(gap(racer.distance, hazard.distance)) < 1.3
-                    && Math.abs(racer.lane - hazard.lane) < 1.05);
-                if (hit) hit.slow = 1.4;
+                const hit = racers.find((racer) => racer !== hazard.owner && racer.finish === null
+                    && (racer === player ? handling.state.lift < 0.3 : racer.airTime === null)
+                    && Math.abs(gap(racer.distance, hazard.distance)) < 1.3 && Math.abs(racer.lane - hazard.lane) < 1.05);
+                if (hit) {
+                    hit.slow = 1.4;
+                    if (hit === player) handling.state.speed = Math.min(handling.state.speed, SLOWED_SPEED);
+                }
                 if (hit || hazard.expires < clock) {
                     scene.remove(hazard.mesh);
                     hazards.splice(i, 1);
@@ -367,6 +455,7 @@ export function createChairRace(circuitIndex, models) {
             }
             for (const racer of racers) {
                 if (racer.finish === null && racer.distance >= length * RACE_LAPS) racer.finish = elapsed;
+                if (!result) updateSlipstream(racer, dt);
                 racer.boost = Math.max(0, racer.boost - dt);
                 racer.slow = Math.max(0, racer.slow - dt);
             }
@@ -399,8 +488,8 @@ export function createChairRace(circuitIndex, models) {
             }
             racer.model.position.y += Math.max(lift, rampSurface(racer.distance, racer.lane));
             racer.glider.visible = wings;
-            racer.trail.visible = racer.boost > 0 || racer === player && drifting;
-            racer.model.rotation.z = racer === player ? steer * (drifting ? -0.29 : -0.13) : 0;
+            racer.trail.visible = racer.boost > 0 || (racer === player ? drifting : racer.drift > 0);
+            racer.model.rotation.z = racer === player ? steer * (drifting ? -0.29 : -0.13) : racer.lean;
         }
         const { position, rotation } = player.model;
         const yaw = rotation.y;
@@ -430,7 +519,7 @@ export function createChairRace(circuitIndex, models) {
     return {
         input(action, down) {
             if (down) {
-                if (action === 'item' && !keys.has(action)) activatePickup();
+                if (action === 'item' && !keys.has(action)) activatePickup(player);
                 if (action === 'recover' && !keys.has(action) && !result && elapsed >= 0) {
                     handling.recover();
                     drift = 0;
@@ -454,10 +543,10 @@ export function createChairRace(circuitIndex, models) {
                 position: order().indexOf(player) + 1, entrants: racers.length,
                 countdown: clock < RACE_INTRO_SECONDS ? null : elapsed < 0 ? Math.min(3, Math.ceil(-elapsed)) : elapsed < 0.65 ? 'GO' : null,
                 intro: clock < RACE_INTRO_SECONDS,
-                speed: Math.round(Math.abs(player.speed) * 3.6), item, drift, time: result?.time ?? Math.max(0, elapsed), best, result,
+                speed: Math.round(Math.abs(player.speed) * 3.6), item: player.item, drift, time: result?.time ?? Math.max(0, elapsed), best, result,
                 airborne: handling.state.lift > 0, gliding: handling.state.gliding,
                 warning: handling.wrongWay ? 'Wrong way' : recovery > 0 ? (elapsed < 0.66 ? 'Bad launch' : 'Rejoining track')
-                    : launchHeld && elapsed < 0.9 ? 'Launch boost' : null,
+                    : launchHeld && elapsed < 0.9 ? 'Launch boost' : player.slipstream > 0.25 ? 'Slipstream' : null,
             };
         },
         clearInput() { keys.clear(); },

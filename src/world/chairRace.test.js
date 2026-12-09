@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CIRCUITS, RACE_INTRO_SECONDS, RACE_LAPS, scaledCircuitPoints } from './chairCircuits';
 import { createChairRace } from './chairRace';
-import { createChairHandling } from './chairHandling';
+import { createChairHandling, RACE_SPEED } from './chairHandling';
 
 it.each(CIRCUITS.map(({ name }, index) => [name, index]))('finishes all laps and saves a best time on %s', (_, index) => {
     const key = `ae.codes:chair-racing:grand-prix:${index}`;
@@ -38,7 +38,7 @@ it.each(CIRCUITS.map(({ name }, index) => [name, index]))('finishes all laps and
         }
         expect(snapshot.lap).toBe(RACE_LAPS);
         expect(flew).toBe(true);
-        expect(snapshot.result?.position).toBeGreaterThanOrEqual(1);
+        expect(snapshot.result?.position).toBeGreaterThan(1);
         expect(snapshot.result.time / RACE_LAPS).toBeGreaterThan(46);
         expect(snapshot.result.time / RACE_LAPS).toBeLessThan(56);
         expect(snapshot.result.position).toBeLessThanOrEqual(snapshot.entrants);
@@ -79,5 +79,83 @@ it('does not steer the player around the circuit with acceleration alone', () =>
         expect(race.snapshot()).toMatchObject({ lap: 1, result: null });
     } finally {
         race.dispose();
+    }
+});
+
+it('keeps both rivals near player speed on the straight and drifts through bends', () => {
+    const race = createChairRace(0);
+    try {
+        let rivals;
+        race.render({ render(scene) { rivals = ['The Ghost', 'Specimen 07'].map((name) => scene.getObjectByName(name)); } }, 1.6);
+        for (let frame = 0; frame < 185; frame += 1) race.step(0.05);
+        const straightPositions = rivals.map((rival) => rival.position.clone());
+        for (let frame = 0; frame < 12; frame += 1) race.step(0.05);
+        for (const [index, rival] of rivals.entries()) {
+            const pace = rival.position.distanceTo(straightPositions[index]) / 0.6;
+            expect(pace).toBeGreaterThan(RACE_SPEED - 2);
+            expect(pace).toBeLessThan(RACE_SPEED + 2);
+        }
+        const drifting = new Set();
+        for (let frame = 0; frame < 1400 && drifting.size < rivals.length; frame += 1) {
+            race.step(0.05);
+            for (const rival of rivals) {
+                if (Math.abs(rival.rotation.z) > 0.1) drifting.add(rival);
+            }
+        }
+        expect(drifting.size).toBe(rivals.length);
+    } finally {
+        race.dispose();
+    }
+});
+
+it('lets the player win by timing the launch, lining up boosts and using pickups', () => {
+    const race = createChairRace(0);
+    const curve = new THREE.CatmullRomCurve3(scaledCircuitPoints(CIRCUITS[0]).map((point) => new THREE.Vector3(...point)), true);
+    curve.arcLengthDivisions = 2048;
+    const samples = curve.getSpacedPoints(900).slice(0, -1);
+    const nearest = (position) => samples.reduce((best, point, i) =>
+        point.distanceToSquared(position) < samples[best].distanceToSquared(position) ? i : best, 0);
+    const pads = [];
+    let player;
+    try {
+        race.render({ render(scene) {
+            player = scene.getObjectByName('You');
+            scene.traverse((object) => {
+                if (object.name !== 'Boost pad') return;
+                const index = nearest(object.position);
+                const direction = curve.getTangentAt(index / samples.length);
+                const delta = object.position.clone().sub(samples[index]);
+                pads.push({ index, lane: (delta.x * direction.z - delta.z * direction.x) / Math.hypot(direction.x, direction.z) });
+            });
+        } }, 1.6);
+        for (let frame = 0; frame < 110; frame += 1) race.step(0.05);
+        race.input('accelerate', true);
+        let snapshot = race.snapshot();
+        const target = new THREE.Vector3();
+        for (let frame = 0; frame < 4600 && !snapshot.result; frame += 1) {
+            const index = nearest(player.position);
+            const pad = pads.find(({ index: at }) => THREE.MathUtils.euclideanModulo(at - index + 2, samples.length) < 25);
+            const ahead = (index + 8) % samples.length;
+            const forward = curve.getTangentAt(ahead / samples.length);
+            target.copy(samples[ahead]);
+            target.x += forward.z * (pad?.lane ?? 0);
+            target.z -= forward.x * (pad?.lane ?? 0);
+            const yaw = Math.atan2(target.x - player.position.x, target.z - player.position.z);
+            const error = THREE.MathUtils.euclideanModulo(yaw - player.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
+            race.input('left', error > 0.03);
+            race.input('right', error < -0.03);
+            race.input('brake', Math.abs(error) > 0.37 && snapshot.speed > 49);
+            race.input('drift', snapshot.airborne);
+            if (snapshot.item && Math.abs(error) < 0.2) {
+                race.input('item', true);
+                race.input('item', false);
+            }
+            race.step(0.05);
+            snapshot = race.snapshot();
+        }
+        expect(snapshot.result?.position).toBe(1);
+    } finally {
+        race.dispose();
+        localStorage.removeItem('ae.codes:chair-racing:grand-prix:0');
     }
 });

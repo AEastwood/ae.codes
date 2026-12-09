@@ -2,6 +2,9 @@ import * as THREE from 'three';
 
 const clamp = THREE.MathUtils.clamp;
 const wrap = (angle) => THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI;
+export const RACE_SPEED = 26;
+export const BOOST_SPEED = 36;
+export const SLOWED_SPEED = 11;
 
 export function createChairHandling(curve, length, widthAt, startDistance, startLane) {
     const count = Math.max(320, Math.ceil(length / 1.7));
@@ -33,7 +36,7 @@ export function createChairHandling(curve, length, widthAt, startDistance, start
         const airborne = state.lift > 0;
         state.gliding = airborne && glide && state.speed > 7;
         const offTrack = !airborne && Math.abs(state.lane) > widthAt(state.distance) - 0.4;
-        const topSpeed = offTrack ? 10 : slow ? 11 : boost ? 36 : 26;
+        const topSpeed = offTrack ? 10 : slow ? SLOWED_SPEED : boost ? BOOST_SPEED : RACE_SPEED;
         const targetSpeed = airborne ? (throttle ? Math.max(topSpeed, state.speed) : state.speed * 0.96)
             : brake ? (state.speed > 0.2 ? 0 : -5.5) : throttle || boost ? topSpeed : 0;
         const speedChange = brake ? (state.speed > 0.2 ? 32 : 7) : targetSpeed > state.speed ? 14 : offTrack ? 18 : 7;

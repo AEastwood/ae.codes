@@ -55,7 +55,7 @@ export default function ChairRacePanel({ race, touch, startRace, chooseCircuit, 
                     ))}
                 </div>
                 <p className="mt-6 text-sm text-slate-300">{touch ? 'Use the on-screen controls to race. Hold Glide in the air.' : 'W to accelerate · S to brake or reverse · A / D to steer · Space to drift or glide · R to recover'}</p>
-                <p className="mb-6 mt-2 text-sm text-slate-300">Drive through a floating box, then {touch ? 'tap Item' : 'press E'} to use the pickup.</p>
+                <p className="mb-6 mt-2 text-sm text-slate-300">Drive through a floating box, then {touch ? 'tap Item' : 'press E'} to use the pickup. Tuck in behind a rival for a slipstream boost.</p>
                 <div><button type="button" onClick={leave} className={button}>Return to room</button></div>
             </div>
         </section>
