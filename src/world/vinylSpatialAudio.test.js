@@ -12,6 +12,10 @@ it.each(['AudioParams', 'legacy methods'])('routes spatial stereo using listener
     const gains = [];
     const panners = [];
     const delays = [];
+    const analyser = {
+        frequencyBinCount: 2048,
+        getByteFrequencyData: (bins) => { bins[4] = 255; bins[680] = 128; },
+    };
     const legacy = listenerApi === 'legacy methods';
     const listener = legacy
         ? { setPosition: vi.fn(), setOrientation: vi.fn() }
@@ -21,6 +25,7 @@ it.each(['AudioParams', 'legacy methods'])('routes spatial stereo using listener
     vi.stubGlobal('AudioContext', class {
         state = 'running';
         currentTime = 0;
+        sampleRate = 48000;
         listener = listener;
         destination = destination;
         createChannelSplitter = () => splitter;
@@ -31,6 +36,7 @@ it.each(['AudioParams', 'legacy methods'])('routes spatial stereo using listener
             return panner;
         }
         createMediaElementSource = node;
+        createAnalyser = () => analyser;
         createDelay() {
             const delay = { ...node(), delayTime: param() };
             delays.push(delay);
@@ -55,7 +61,8 @@ it.each(['AudioParams', 'legacy methods'])('routes spatial stereo using listener
         head.add(ear);
         return ear;
     });
-    const audio = createVinylSpatialAudio({ paused: false, volume: 1 }, speakers, ears, { width: 9, depth: 7, height: 3 }, true);
+    const media = { paused: false, volume: 1 };
+    const audio = createVinylSpatialAudio(media, speakers, ears, { width: 9, depth: 7, height: 3 }, true);
     const listen = (x, z, yaw = Math.PI / 2, inLab = false) => {
         head.position.set(x, 1.38, z);
         head.rotation.y = yaw;
@@ -78,6 +85,13 @@ it.each(['AudioParams', 'legacy methods'])('routes spatial stereo using listener
     expect(audio.zones.visible).toBe(false);
     audio.zones.visible = true;
     audio.volume = 1;
+    const spectrum = audio.readSpectrum();
+    expect(spectrum[0]).toBe(1);
+    expect(spectrum[6]).toBe(0);
+    expect(spectrum[12]).toBeCloseTo(128 / 255);
+    media.paused = true;
+    expect(audio.readSpectrum()).toBeNull();
+    media.paused = false;
     listen(2, 0);
     expect(listenerHeight()).toBeCloseTo(1.38);
     expect(listenerForwardX()).toBeCloseTo(1);

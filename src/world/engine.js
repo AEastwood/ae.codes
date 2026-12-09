@@ -1147,7 +1147,7 @@ export async function createWorld({
         onScreenRect(projectMonitor(room.desk.screen, camera, viewportWidth, viewportHeight));
     }
 
-    // The speakers and wall lights respond to Feel Good Inc. when it's on
+    // PC speakers follow the desktop track. The wall display also reads the turntable.
     let analysis = null;
     let analysisRequested = false;
     function updateMusicEffects(desktop) {
@@ -1159,7 +1159,7 @@ export async function createWorld({
         const time = playing ? desktop.getPlaybackTime() : 0;
         const beat = playing && analysis ? pulseAt(analysis, time).beat : 0;
         for (const speaker of room.desk.speakers) speaker.scale.setScalar(1 + beat * 0.08);
-        room.updateEqualizer(beat, time);
+        room.updateEqualizer(beat, time, vinylSound.readSpectrum());
     }
 
     function frame() {

@@ -51,6 +51,10 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
     let context;
     let channels;
     let roomOutput;
+    let analyser;
+    let spectrum;
+    let bandEdges;
+    const bands = new Float32Array(13);
     let volume = 0.55;
     let lastZoneVolume = -1;
     let hasPose = false;
@@ -118,6 +122,17 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
                 context.createMediaElementSource(audio).connect(input);
                 audio.volume = 1;
                 channels = outputs;
+                // Read the record before distance, speaker EQ and reflections shape the mix.
+                analyser = context.createAnalyser();
+                analyser.fftSize = 4096;
+                analyser.minDecibels = -76;
+                analyser.maxDecibels = -26;
+                analyser.smoothingTimeConstant = 0.72;
+                spectrum = new Uint8Array(analyser.frequencyBinCount);
+                bandEdges = Array.from({ length: bands.length + 1 }, (_, index) => (
+                    Math.round(40 * (11000 / 40) ** (index / bands.length) * analyser.fftSize / context.sampleRate)
+                ));
+                input.connect(analyser);
             } catch {
                 // Browsers without a working audio graph retain normal playback.
             }
@@ -195,6 +210,19 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
 
     return {
         enable, update, zones,
+        readSpectrum() {
+            if (!spectrum || audio.paused || audio.ended || volume === 0 || context.state !== 'running') return null;
+            analyser.getByteFrequencyData(spectrum);
+            const displayGain = Math.sqrt(volume) / 255;
+            for (let index = 0; index < bands.length; index += 1) {
+                const start = bandEdges[index];
+                const end = Math.min(spectrum.length, Math.max(start + 1, bandEdges[index + 1]));
+                let peak = 0;
+                for (let bin = start; bin < end; bin += 1) peak = Math.max(peak, spectrum[bin]);
+                bands[index] = peak * displayGain;
+            }
+            return bands;
+        },
         showEars(shown) { for (const marker of earMarkers) marker.visible = shown; },
         get volume() { return volume; },
         set volume(value) { volume = THREE.MathUtils.clamp(value, 0, 1); },

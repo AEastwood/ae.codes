@@ -1395,12 +1395,16 @@ function buildWallEqualizer(mounts, kit) {
     const halo = new THREE.PointLight('#bb67fd', 0.22, 1.2, 2);
     halo.position.z = 0.25;
     panel.add(halo);
-    return (beat, time) => {
+    return (beat, time, vinylBands) => {
+        let energy = beat;
         bars.forEach((bar, index) => {
             const response = 0.35 + 0.65 * Math.sin(time * 7 - index * 0.54) ** 2;
-            bar.scale.y = profile[index] + (1 - profile[index]) * beat * response;
+            const vinyl = vinylBands?.[index] ?? 0;
+            const level = 1 - (1 - beat * response) * (1 - vinyl);
+            bar.scale.y = profile[index] + (1 - profile[index]) * level;
+            energy = Math.max(energy, vinyl);
         });
-        halo.intensity = 0.22 + 0.55 * beat;
+        halo.intensity = 0.22 + 0.55 * energy;
     };
 }
 
