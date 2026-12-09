@@ -22,6 +22,15 @@ describe('Xbox progress', () => {
         expect([...loaded.unlocked]).toEqual(['First Steps', 'Moor Runner']);
     });
 
+    it('tracks arcade scores together and awards achievements only for the active game', () => {
+        const storage = memory();
+        const progress = { best: 120, scores: { siege: 500, rift: 940 }, unlocked: new Set() };
+        expect(unlockFor(progress, 500, 'siege').map(([name]) => name)).toEqual(['First Contact', 'Shield Breaker']);
+        expect(unlockFor(progress, 940, 'rift').map(([name]) => name)).toEqual(['Clean Launch', 'Overdrive']);
+        saveProgress(progress, storage);
+        expect(loadProgress(storage)).toEqual(progress);
+    });
+
     it('starts fresh from missing, broken or unknown saves', () => {
         const storage = memory();
         expect(loadProgress(storage)).toEqual({ best: 0, unlocked: new Set() });

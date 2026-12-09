@@ -1,18 +1,9 @@
 import { WALLPAPER_URL } from '../desktop/windows';
 import { drawDog, drawMoor, roundRect, SANS } from './art';
 import { DOG, GROUND, HEIGHT, WIDTH } from './runner';
+import { ACHIEVEMENTS, ARCADE } from './arcade';
 
 export const GAMERTAG = 'doowtsae';
-
-// Lexi Run achievements: [name, how, score needed, points], unlocked the moment a run passes the score
-const achievement = (name, need, points) => [name, `Score ${need} in one run of Lexi Run`, need, points];
-export const ACHIEVEMENTS = [
-    achievement('First Steps', 250, 5),
-    achievement('Good Girl', 750, 15),
-    achievement('Moor Runner', 1500, 30),
-    achievement('Grouse Dodger', 3000, 50),
-    achievement('Legend of the Moor', 5000, 100),
-];
 
 const panel = (title, lines) => ({ kind: 'panel', title, lines });
 
@@ -23,7 +14,7 @@ const panel = (title, lines) => ({ kind: 'panel', title, lines });
 export const BLADES = [
     {
         name: 'Marketplace', colour: '#f08a24', items: [
-            ['Game Demos', panel('Game Demos', ['Nothing to download: the room is offline.', 'Lexi Run is already installed.'])],
+            ['Game Demos', panel('Game Demos', ['The three arcade games are installed on the Games blade.'])],
             ['Themes', panel('Themes', ['Current theme: Moorland at Dusk'])],
             ['Gamer Pictures', panel('Gamer Pictures', ['Your gamer picture: Lexi'])],
             ['Redeem Code', panel('Redeem Code', ['Codes can\'t be redeemed offline.'])],
@@ -33,15 +24,15 @@ export const BLADES = [
         name: 'Xbox Live', colour: '#5dbb2f', card: true, items: [
             ['Messages', panel('Messages', ['From ae.codes:', '"Thanks for stopping by the room!"'])],
             ['Friends', panel('Friends', ['Lexi  ·  Online  ·  Napping on the moor', 'Everyone else  ·  Offline'])],
-            ['Recent Players', panel('Recent Players', ['Nobody yet: Lexi Run is single player.'])],
+            ['Recent Players', panel('Recent Players', ['The arcade games are single player.'])],
             ['Gamer Profile', { kind: 'profile', title: 'Gamer Profile' }],
         ],
     },
     {
         name: 'Games', colour: '#3a9a3a', items: [
-            ['Play Lexi Run', { kind: 'play' }],
+            ...ARCADE.map((game) => [`Play ${game.name}`, { kind: 'play', game }]),
             ['Achievements', { kind: 'achievements', title: 'Achievements' }],
-            ['Games Played', panel('Games Played', ['Lexi Run'])],
+            ['High Scores', { kind: 'scores', title: 'High Scores' }],
         ],
     },
     {
@@ -55,7 +46,7 @@ export const BLADES = [
         name: 'System', colour: '#9aa3ab', items: [
             ['Console Settings', panel('Console Settings', ['Display: 1080p', 'Console name: The Bedroom'])],
             ['Family Settings', panel('Family Settings', ['Off'])],
-            ['Memory', panel('Memory', ['Hard drive: plenty of room for one game'])],
+            ['Memory', panel('Memory', ['Three arcade games installed'])],
             ['Network Settings', panel('Network Settings', ['Connected to the room\'s Wi-Fi'])],
         ],
     },
@@ -96,7 +87,7 @@ function layout(open) {
 }
 
 export function createDashboard() {
-    const state = { open: 1, item: 0, view: null };
+    const state = { open: 1, item: 0, view: null, game: 'lexi', achievementPage: 0 };
     let shown = null;
     let openedAt = 0;
     const picture = typeof Image === 'undefined' ? null : new Image();
@@ -107,6 +98,10 @@ export function createDashboard() {
     // Returns 'play' to start the game, 'exit' to leave the TV, or nothing
     function input(action) {
         if (state.view) {
+            if (state.view.kind === 'achievements' && (action === 'left' || action === 'right')) {
+                state.achievementPage = (state.achievementPage + (action === 'right' ? 1 : ARCADE.length - 1)) % ARCADE.length;
+                shown = null;
+            }
             if (action === 'b' || action === 'a') state.view = null;
             return null;
         }
@@ -118,7 +113,10 @@ export function createDashboard() {
         if (action === 'b') return 'exit';
         if (action === 'a') {
             const target = blade().items[state.item][1];
-            if (target.kind === 'play') return 'play';
+            if (target.kind === 'play') {
+                state.game = target.game.id;
+                return 'play';
+            }
             state.view = target;
         }
         return null;
@@ -126,8 +124,16 @@ export function createDashboard() {
 
     // A click or tap on the TV, in screen pixels
     function pointer(x, y) {
-        if (state.view) return input('b');
         const at = layout(state.open);
+        if (state.view?.kind === 'achievements' && y >= 106 && y < 145) {
+            const tab = Math.floor((x - at.menuX - 16) / 150);
+            if (tab >= 0 && tab < ARCADE.length) {
+                state.achievementPage = tab;
+                shown = null;
+                return null;
+            }
+        }
+        if (state.view) return input('b');
         for (let i = 0; i < BLADES.length; i += 1) {
             const tabLeft = at.tabX(i) + bladeShift(y);
             if (i !== state.open && x >= tabLeft && x < tabLeft + TAB && y > TOP && y < BOTTOM) {
@@ -203,12 +209,17 @@ export function createDashboard() {
             return;
         }
         if (view.kind === 'achievements') {
-            // Each row slides in from the right and fades up, a beat after the one above
-            ACHIEVEMENTS.forEach(([name, how, , points], i) => {
+            const game = ARCADE[state.achievementPage];
+            ARCADE.forEach(({ name, colour }, index) => {
+                ctx.fillStyle = index === state.achievementPage ? colour : '#b5c0c0';
+                ctx.font = `bold 17px ${SANS}`;
+                ctx.fillText(name, x + 24 + 150 * index, 133);
+            });
+            ACHIEVEMENTS.filter((entry) => entry[4] === game.id).forEach(([name, how, , points], i) => {
                 const got = unlocked.has(name);
                 const enter = Math.min(1, Math.max(0, (age - i * 0.08) / 0.35));
                 const ease = 1 - (1 - enter) ** 3;
-                const y = 136 + i * 58;
+                const y = 167 + i * 50;
                 ctx.save();
                 ctx.translate((1 - ease) * 80, 0);
                 ctx.globalAlpha = (got ? 1 : 0.5) * ease;
@@ -222,6 +233,15 @@ export function createDashboard() {
             });
             return;
         }
+        if (view.kind === 'scores') {
+            ctx.font = `bold 24px ${SANS}`;
+            ctx.fillText(view.title, x + 24, 144);
+            ARCADE.forEach(({ id, name, colour }, index) => {
+                ctx.fillStyle = colour;
+                ctx.fillText(`${name}  ·  ${id === 'lexi' ? best : progress.scores?.[id] ?? 0}`, x + 24, 195 + index * 42);
+            });
+            return;
+        }
         ctx.font = `700 24px ${SANS}`;
         ctx.fillText(view.title, x + 24, 144);
         ctx.font = `19px ${SANS}`;
@@ -229,7 +249,7 @@ export function createDashboard() {
     }
 
     // progress: { best, unlocked: Set of achievement names }
-    function draw(ctx, progress, time) {
+    function draw(ctx, progress, time, drawArcade) {
         const back = ctx.createLinearGradient(0, 0, 0, HEIGHT);
         back.addColorStop(0, '#aab5b6');
         back.addColorStop(0.12, '#e9eded');
@@ -329,7 +349,7 @@ export function createDashboard() {
                 ctx.font = `600 21px ${SANS}`;
                 ctx.fillText(label, at.menuX + 16, y);
             });
-            // Lexi Run art beside the menu
+            const featured = items[state.item][1].game ?? ARCADE[0];
             const px = at.menuX + 410;
             const pw = at.right - px - 26;
             if (pw > 120) {
@@ -339,8 +359,10 @@ export function createDashboard() {
                 const k = 300 / HEIGHT;
                 ctx.translate(px + (pw - WIDTH * k) / 2, 100);
                 ctx.scale(k, k);
-                drawMoor(ctx, time * 120);
-                drawDog(ctx, DOG.x + 160, GROUND, time, false);
+                if (featured.id === 'lexi' || !drawArcade) {
+                    drawMoor(ctx, time * 120);
+                    drawDog(ctx, DOG.x + 160, GROUND, time, false);
+                } else drawArcade(featured.id, ctx, time);
                 ctx.restore();
                 ctx.strokeStyle = 'rgba(255,255,255,0.85)';
                 ctx.lineWidth = 3;
@@ -348,7 +370,7 @@ export function createDashboard() {
                 ctx.stroke();
                 ctx.fillStyle = '#ffffff';
                 ctx.font = `700 22px ${SANS}`;
-                ctx.fillText('Lexi Run', px + 4, 430);
+                ctx.fillText(featured.name, px + 4, 430);
             }
         }
 

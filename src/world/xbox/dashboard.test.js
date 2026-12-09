@@ -18,6 +18,13 @@ describe('Xbox dashboard', () => {
         const dash = createDashboard();
         dash.input('right');
         expect(dash.input('a')).toBe('play');
+        expect(dash.state.game).toBe('lexi');
+        dash.input('down');
+        expect(dash.input('a')).toBe('play');
+        expect(dash.state.game).toBe('siege');
+        dash.input('down');
+        expect(dash.input('a')).toBe('play');
+        expect(dash.state.game).toBe('rift');
     });
 
     it('opens a panel with A, closes it with B, and B on the top level exits', () => {

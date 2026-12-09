@@ -3,6 +3,14 @@ import { GROUND, HEIGHT, WIDTH } from './runner';
 // The drawings shared by the game and the dashboard
 export const SANS = '"Segoe UI", "Trebuchet MS", sans-serif';
 
+export function polygon(ctx, points, colour) {
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    points.forEach(([x, y], index) => index ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.closePath();
+    ctx.fill();
+}
+
 export function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, r);
@@ -101,29 +109,45 @@ export function drawMoor(ctx, distance) {
     sky.addColorStop(1, '#f2b36b');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, WIDTH, GROUND);
-    ctx.fillStyle = '#ffe3a3';
+    const light = ctx.createRadialGradient(720, 300, 27, 720, 300, 245);
+    light.addColorStop(0, '#ffe2a8');
+    light.addColorStop(0.45, '#ffc37a64');
+    light.addColorStop(1, '#ffc37a00');
+    ctx.fillStyle = light;
+    ctx.fillRect(475, 55, 485, 385);
+    ctx.fillStyle = '#fff1c5';
     ctx.beginPath();
     ctx.arc(720, 300, 46, 0, Math.PI * 2);
     ctx.fill();
-    // two bands of hills sliding at different speeds
-    [['#6b4f6e', 0.15, 330, 60], ['#4b5a3a', 0.4, 380, 40]].forEach(([colour, rate, base, swell]) => {
+    for (let i = 0; i < 11; i += 1) {
+        const x = ((i * 173 - distance * 0.07) % 1260 + 1260) % 1260 - 150;
+        const y = 89 + i * 17;
+        polygon(ctx, [[x, y], [x + 65, y - 8], [x + 195, y - 4], [x + 240, y + 1], [x + 92, y + 5]], '#ffd2a438');
+    }
+    // Distant peaks and nearer hills scroll at separate speeds.
+    [['#895e81', 0.08, 324, 108], ['#674767', 0.15, 352, 77], ['#354544', 0.38, 399, 61]].forEach(([colour, rate, base, swell], layer) => {
         ctx.fillStyle = colour;
         ctx.beginPath();
         ctx.moveTo(0, GROUND);
         for (let x = 0; x <= WIDTH; x += 20) {
             const u = (x + distance * rate) / 180;
-            ctx.lineTo(x, base - swell * (0.5 + 0.3 * Math.sin(u) + 0.2 * Math.sin(u * 2.3 + 1)));
+            const ridge = layer === 0 ? Math.abs(Math.sin(u * 3.2)) * 0.36 : 0;
+            ctx.lineTo(x, base - swell * (0.45 + 0.3 * Math.sin(u) + 0.2 * Math.sin(u * 2.3 + 1) + ridge));
         }
         ctx.lineTo(WIDTH, GROUND);
         ctx.fill();
     });
     // the moor itself, with grass tufts passing at full speed
-    ctx.fillStyle = '#b8893f';
+    const ground = ctx.createLinearGradient(0, GROUND, 0, HEIGHT);
+    ground.addColorStop(0, '#cb9254');
+    ground.addColorStop(0.12, '#975939');
+    ground.addColorStop(1, '#432a3a');
+    ctx.fillStyle = ground;
     ctx.fillRect(0, GROUND, WIDTH, HEIGHT - GROUND);
-    ctx.fillStyle = '#8f6a2e';
-    for (let i = 0; i < 14; i += 1) {
-        const x = ((i * 97 - distance) % WIDTH + WIDTH) % WIDTH;
-        ctx.fillRect(x, GROUND + 18 + (i % 3) * 22, 26, 4);
+    for (let i = 0; i < 43; i += 1) {
+        const x = ((i * 127 - distance) % WIDTH + WIDTH) % WIDTH;
+        const y = GROUND + 8 + (i * 39 % 92);
+        polygon(ctx, [[x, y], [x + 8, y - 10], [x + 13, y - 3], [x + 22, y - 8], [x + 29, y]], i % 3 ? '#492d3b85' : '#edaa6666');
     }
 }
 

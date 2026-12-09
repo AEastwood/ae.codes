@@ -187,8 +187,8 @@ export default function World() {
     const strumming = mode === 'guitar';
     const atTurntable = mode === 'turntable';
     const HINTS = {
-        sit: touch ? 'Tap to stand up' : 'A / D to spin · E to stand up · drag to look',
-        play: touch ? 'Tap the TV to choose · tap to jump in the game' : 'Arrows / WASD to move · Enter to select · Esc to go back',
+        sit: touch ? 'Tap the monitor to use the PC · tap the room to stand up' : 'A / D to spin · click the monitor to use the PC · E to stand up',
+        play: touch ? 'Tap the TV to select or play' : 'Arrows / WASD to move · Enter to select · Esc to go back',
     };
     const hint = HINTS[mode] ?? (touch
         ? 'Tap to walk · drag to look around · tap the computer to use it'
@@ -294,9 +294,9 @@ export default function World() {
                 <button
                     type="button"
                     className="absolute right-5 top-4 rounded-full border border-[#5fd3c7]/60 bg-[#0d0f1a]/85 px-4 py-2 font-mono text-sm hover:bg-[#123a37]"
-                    onClick={leave}
+                    onClick={() => engineRef.current?.backXbox()}
                 >
-                    Stop playing{!touch && ' (Esc)'}
+                    Back{!touch && ' (Esc)'}
                 </button>
             )}
 

@@ -324,15 +324,24 @@ export async function createWorld({
         }
         if (!thing || (mode !== 'explore' && mode !== 'approach')) return;
         setMode('approach');
-        walkTo(thing.standPoint, thing.id, thing.kind === 'seat' ? chairApproach(thing) : []);
+        const chair = thing === computer ? room.chair : thing.kind === 'seat' ? thing : null;
+        walkTo(chair?.standPoint ?? thing.standPoint, thing.id, chair ? chairApproach(chair) : []);
+    }
+
+    function faceDesk() {
+        saveChairYaw();
+        if (me.seat.previousYaw === undefined) me.seat.previousYaw = me.seat.seat.standYaw;
+        me.seat.useComputer = true;
+    }
+
+    function backXbox() {
+        if (mode === 'play' && game.press('b') === 'exit') leave();
     }
 
     function arrive(thing) {
-        if (thing === computer) {
-            view.shot = deskShot;
-            setMode('focus');
-        } else if (thing.kind === 'seat') {
-            me.seat = { seat: thing, t: 0, rising: false };
+        if (thing === computer || thing.kind === 'seat') {
+            me.seat = { seat: thing === computer ? room.chair : thing, t: 0, rising: false };
+            if (thing === computer) faceDesk();
             releaseKeys();
             setMode('sit');
         } else if (thing.kind === 'tv') {
@@ -554,7 +563,8 @@ export async function createWorld({
         if (!clicked || !roaming()) return;
         aim(event);
         if (mode === 'sit') {
-            standUp();
+            if (me.seat.t === 1 && !me.seat.rising && thingHit() === computer) faceDesk();
+            else standUp();
             return;
         }
         const thing = thingHit();
@@ -594,7 +604,7 @@ export async function createWorld({
             const action = PAD[event.code];
             if (!action) return;
             event.preventDefault();
-            if (game.press(action) === 'exit') leave();
+            if (game.press(action, event.repeat) === 'exit') leave();
             return;
         }
         if (mode === 'guitar') {
@@ -634,6 +644,7 @@ export async function createWorld({
     }
 
     function onKeyUp(event) {
+        if (PAD[event.code]) game.release(PAD[event.code]);
         const name = KEYS[event.code];
         if (name) held[name] = false;
         if (name === 'left' || name === 'right') saveChairYaw();
@@ -641,6 +652,7 @@ export async function createWorld({
 
     const releaseKeys = () => {
         Object.keys(held).forEach((name) => { held[name] = false; });
+        game.releaseAll();
         saveChairYaw();
     };
 
@@ -789,7 +801,7 @@ export async function createWorld({
                 me.goal.stuck += dt;
                 if (me.goal.stuck > 0.4) {
                     const then = thingById[me.goal.then];
-                    if (then && then.kind !== 'seat' && nearestThing() === then) me.arrivedAt = then.id;
+                    if (then && then !== computer && then.kind !== 'seat' && nearestThing() === then) me.arrivedAt = then.id;
                     me.goal = null;
                 }
             }
@@ -798,8 +810,9 @@ export async function createWorld({
         // Got there: face the thing, then use it
         const arrived = me.arrivedAt && thingById[me.arrivedAt];
         if (arrived) {
-            me.yaw = turnTowards(me.yaw, arrived.standYaw, dt * 8);
-            if (Math.abs(wrapAngle(me.yaw - arrived.standYaw)) < 0.02) {
+            const yaw = arrived === computer ? room.chair.standYaw : arrived.standYaw;
+            me.yaw = turnTowards(me.yaw, yaw, dt * 8);
+            if (Math.abs(wrapAngle(me.yaw - yaw)) < 0.02) {
                 me.arrivedAt = null;
                 if (mode === 'approach') arrive(arrived);
             }
@@ -813,15 +826,26 @@ export async function createWorld({
             me.seat.t = me.seat.rising ? Math.max(0, me.seat.t - dt / SIT_SECONDS) : Math.min(1, me.seat.t + dt / SIT_SECONDS);
             sitting = easeInOutCubic(me.seat.t);
             me.position.lerpVectors(seat.standPoint, seat.seatPoint, easeInOutCubic(Math.min(1, me.seat.t * 1.6)));
-            if (!me.seat.rising && me.seat.t === 1) {
+            if (me.seat.useComputer && me.seat.t === 1) {
+                const deskYaw = Math.PI;
+                seat.setYaw(turnTowards(seat.standYaw, deskYaw, dt * 5));
+                if (Math.abs(wrapAngle(seat.standYaw - deskYaw)) < 0.02) {
+                    seat.setYaw(deskYaw);
+                    me.seat.useComputer = false;
+                    view.shot = deskShot;
+                    setMode('focus');
+                }
+            } else if (mode === 'sit' && !me.seat.rising && me.seat.t === 1) {
                 const spin = Number(Boolean(held.left)) - Number(Boolean(held.right));
                 if (spin) {
+                    me.seat.previousYaw = undefined;
                     seat.setYaw(wrapAngle(seat.standYaw + spin * dt * 2.8));
                     chairRotated = true;
                 }
             }
             me.yaw = seat.standYaw;
             if (me.seat.rising && me.seat.t === 0) {
+                if (me.seat.previousYaw !== undefined) seat.setYaw(me.seat.previousYaw);
                 me.seat = null;
                 releaseKeys();
                 setMode('explore');
@@ -853,7 +877,7 @@ export async function createWorld({
         if (['focus', 'tvfocus', 'guitarfocus', 'turntablefocus'].includes(mode)) view.focus = Math.min(1, view.focus + dt / FOCUS_SECONDS);
         if (['leave', 'tvleave', 'guitarleave', 'turntableleave'].includes(mode)) view.focus = Math.max(0, view.focus - dt / FOCUS_SECONDS);
         if (mode === 'focus' && view.focus >= 1) setMode('desk');
-        if (mode === 'leave' && view.focus <= 0) setMode('explore');
+        if (mode === 'leave' && view.focus <= 0) setMode(me.seat ? 'sit' : 'explore');
         if (mode === 'tvfocus' && view.focus >= 1) setMode('play');
         if (mode === 'tvleave' && view.focus <= 0) setMode('explore');
         if (mode === 'turntablefocus' && view.focus >= 1) setMode('turntable');
@@ -882,7 +906,7 @@ export async function createWorld({
     function updatePrompt() {
         let thing = null;
         let label = null;
-        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.rising) {
+        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.rising && !me.seat.useComputer) {
             thing = me.seat.seat;
             label = 'Stand up';
         } else if ((mode === 'explore' || mode === 'approach') && !me.goal) {
@@ -972,6 +996,7 @@ export async function createWorld({
 
     return {
         interact: () => interact(),
+        backXbox,
         // The guitar's on-screen keys
         pluck,
         setGuitarStyle,
