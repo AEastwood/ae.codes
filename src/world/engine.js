@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { PASSAGE_Z } from './alienLab';
 import { loadAnalysis, pulseAt } from '../utils/spectrum';
 import { createDesktopScreen } from './desktop/desktopScreen';
+import { CIRCUITS } from './chairCircuits';
+import { createChairRace } from './chairRace';
 import { projectMonitor } from './desktop/monitorProjection';
 import { soundFor, STYLES } from './guitar/music';
 import { createGuitarSound } from './guitar/sound';
@@ -38,6 +40,7 @@ const DOOR_RAPS = [0.18, 0.31, 0.48];
 const DOOR_KNOCK_SECONDS = 0.68;
 const SIT_SECONDS = 0.7;
 const CHAIR_YAW_KEY = 'ae.codes:chair-yaw';
+const CHAIR_POSITION_KEY = 'ae.codes:chair-position';
 const BLIND_REACH_SECONDS = 0.34;
 const BLIND_HOLD_SECONDS = 0.1;
 const TV_SIZE = { width: TV_WIDTH, height: TV_HEIGHT };
@@ -55,6 +58,12 @@ const DISTANCE_RANGE = [3.2, 9];
 const KEYS = {
     KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back',
     KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+};
+const RACE_KEYS = {
+    KeyW: 'accelerate', ArrowUp: 'accelerate', KeyS: 'brake', ArrowDown: 'brake',
+    KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+    Space: 'drift', KeyE: 'item',
+    KeyR: 'recover',
 };
 
 /*
@@ -80,6 +89,8 @@ export async function createWorld({
     onRecord = () => {},
     onTurntableControl = () => {},
     onAudioZones = () => {},
+    onRace = () => {},
+    onRaceAvailable = () => {},
     audioDebug = false,
     getDesktop = () => null,
 }) {
@@ -102,11 +113,29 @@ export async function createWorld({
     const game = createGame();
     const guitarSound = createGuitarSound();
     const room = buildRoom(gradientMap, screen.texture, game.texture);
+    const chairObstacles = room.colliders.filter((box) => box !== room.chair.collider);
     try {
         const savedYaw = window.localStorage.getItem(CHAIR_YAW_KEY);
         if (savedYaw && Number.isFinite(Number(savedYaw))) room.chair.setYaw(wrapAngle(Number(savedYaw)));
+        const savedPosition = JSON.parse(window.localStorage.getItem(CHAIR_POSITION_KEY));
+        if (Array.isArray(savedPosition) && savedPosition.length === 2 && savedPosition.every(Number.isFinite)) {
+            const [x, z] = savedPosition;
+            const restored = resolveCollisions({ x, z }, 0.36, chairObstacles, room.bounds);
+            room.chair.setPosition(restored.x, restored.z);
+        }
     } catch {
         // The chair still swivels when browser storage is unavailable.
+    }
+    let chairMoved = false;
+    function saveChairPosition() {
+        if (!chairMoved) return;
+        chairMoved = false;
+        const { x, z } = room.chair.seatPoint;
+        try {
+            window.localStorage.setItem(CHAIR_POSITION_KEY, JSON.stringify([x, z]));
+        } catch {
+            // Keep the current position for this visit.
+        }
     }
     let chairRotated = false;
     function saveChairYaw() {
@@ -139,14 +168,15 @@ export async function createWorld({
     scene.add(player.object);
 
     // Where he is, and where he's going if he's walking himself somewhere
-    const spawn = new THREE.Vector3(-0.6, 0, 1.6);
+    const spawnClearance = resolveCollisions({ x: -0.6, z: 1.6 }, PLAYER_RADIUS + 0.1, room.colliders, room.bounds);
+    const spawn = new THREE.Vector3(spawnClearance.x, 0, spawnClearance.z);
     const me = {
         position: spawn.clone(),
         yaw: 0.7,
         speed: 0,
         goal: null,          // { point, then, stuck }
         seat: null,          // { seat, t, rising } while sitting down, sat, or getting up
-        blindPress: null,
+        buttonPress: null,
         // With the guitar: how far picked up and turned round (0..1), and the hands
         guitar: { t: 0, strumAge: Infinity, strumSize: 1, fret: 0, fretTo: 0, style: STYLES[0], up: false, lastAt: -Infinity },
     };
@@ -222,6 +252,16 @@ export async function createWorld({
         shot: null,          // what the camera moves in on: the monitor or the TV
     };
     const deskShot = { centre: room.desk.screenCentre, normal: room.desk.screenNormal, size: room.desk.screenSize };
+    let chairHiddenForDesk = false;
+    let manualDeskHeight = null;
+    let computerChairEntry = null;
+    let chairGrab = null;
+    let hatchAge = 0;
+    let race = null;
+    let nextRaceReport = 0;
+    let raceAvailable = false;
+    let keyTap = 0;
+    const mouseTravel = new THREE.Vector2();
 
     let mode = 'explore';
     const setMode = (next) => {
@@ -258,6 +298,7 @@ export async function createWorld({
     const withGuitar = () => mode === 'guitarfocus' || mode === 'guitar' || mode === 'guitarleave';
     function canUse(thing) {
         if (!thing || Boolean(thing.lab) !== inLab) return false;
+        if (thing.kind === 'desk-height') return thing.height !== (manualDeskHeight ?? room.desk.height);
         if (thing === room.door) return !room.door.haunting.sealed;
         if (thing === labEntrance) return room.bookshelf.open && !room.bookshelf.moving;
         if (thing === room.bookshelf) return !room.bookshelf.moving && (room.bookshelf.open || room.blind.lowered === 1);
@@ -298,6 +339,12 @@ export async function createWorld({
     };
 
     const nearDesk = () => distanceToBox(me.position, room.desk.collider) < NEAR_DESK + PLAYER_RADIUS;
+    const chairAtDesk = () => {
+        const { seatPoint } = room.chair;
+        const { dockPoint } = room.desk;
+        return Math.abs(seatPoint.x - dockPoint.x) < 0.85
+            && seatPoint.z >= dockPoint.z - 0.05 && seatPoint.z < dockPoint.z + 1.07;
+    };
 
     // The closest thing I'm standing by, to offer in the prompt
     function nearestThing() {
@@ -325,17 +372,20 @@ export async function createWorld({
     }
 
     function standUp() {
-        if (mode === 'sit' && me.seat && me.seat.t === 1) me.seat.rising = true;
+        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.useComputer && !me.seat.park) me.seat.rising = true;
     }
 
-    function chairApproach(chair) {
-        const { collider, standPoint } = chair;
+    function chairApproach(chair, standPoint = chair.standPoint, obstacles = [chair.collider]) {
+        const { collider } = chair;
         const probe = new THREE.Vector3();
         const clear = (from, to) => {
-            const steps = Math.ceil(from.distanceTo(to) / 0.075);
-            for (let step = 1; step < steps; step += 1) {
+            const steps = Math.max(1, Math.ceil(from.distanceTo(to) / 0.075));
+            for (let step = 1; step <= steps; step += 1) {
                 probe.lerpVectors(from, to, step / steps);
-                if (distanceToBox(probe, collider) < PLAYER_RADIUS + 0.035) return false;
+                if (obstacles.some((box) => distanceToBox(probe, box) < PLAYER_RADIUS - 0.001)) return false;
+                const { minX, maxX, minZ, maxZ } = room.bounds;
+                if (probe.x < minX + PLAYER_RADIUS || probe.x > maxX - PLAYER_RADIUS
+                    || probe.z < minZ + PLAYER_RADIUS || probe.z > maxZ - PLAYER_RADIUS) return false;
             }
             return true;
         };
@@ -346,7 +396,7 @@ export async function createWorld({
             [collider.minZ - margin, collider.maxZ + margin].map((z) => new THREE.Vector3(x, 0, z)),
         );
         let shortest = Infinity;
-        let route = [];
+        let route = null;
         for (const first of corners) {
             if (!clear(me.position, first)) continue;
             for (const last of corners) {
@@ -360,6 +410,28 @@ export async function createWorld({
         return route;
     }
 
+    function findChairEntry() {
+        const chair = room.chair;
+        const { x, z } = chair.seatPoint;
+        const candidates = [chair.standPoint, ...[-Math.PI / 2, -Math.PI / 4, Math.PI / 4, Math.PI / 2].map((offset) => {
+            const yaw = chair.standYaw + offset;
+            return new THREE.Vector3(x + Math.sin(yaw) * 0.74, 0, z + Math.cos(yaw) * 0.74);
+        })];
+        let best = null;
+        for (const point of candidates) {
+            const route = chairApproach(chair, point, room.colliders);
+            if (!route) continue;
+            let distance = 0;
+            let previous = me.position;
+            for (const waypoint of [...route, point]) {
+                distance += waypoint.distanceTo(previous);
+                previous = waypoint;
+            }
+            if (!best || distance < best.distance) best = { point: point.clone(), route, distance };
+        }
+        return best;
+    }
+
     // Walk over to a thing (the nearest one if none is given) and use it when I get there
     function interact(thing = nearestThing()) {
         if (mode === 'sit') {
@@ -367,6 +439,13 @@ export async function createWorld({
             return;
         }
         if (!thing || !canUse(thing) || (mode !== 'explore' && mode !== 'approach')) return;
+        me.arrivedAt = null;
+        computerChairEntry = thing === computer && chairAtDesk() ? findChairEntry() : null;
+        if (computerChairEntry) {
+            setMode('approach');
+            walkTo(computerChairEntry.point, computer.id, computerChairEntry.route);
+            return;
+        }
         if (thing.kind === 'passage') {
             setMode('explore');
             const route = thing === labExit && me.position.x < 1.3
@@ -378,16 +457,25 @@ export async function createWorld({
         if (thing === room.door) ghostSound.enable();
         if (thing === room.turntable) vinylSound.enable();
         setMode('approach');
-        const chair = thing === computer ? room.chair : thing.kind === 'seat' ? thing : null;
-        const route = chair ? chairApproach(chair) : [];
+        const chair = thing.kind === 'seat' ? thing : null;
+        const chairEntry = chair ? findChairEntry() : null;
+        const route = (chair ? chairEntry?.route
+            : thing === computer || thing.kind === 'desk-height' ? chairApproach(room.chair, thing.standPoint) : null) ?? [];
         if (thing === room.lab.console && me.position.x > -0.9) {
             route.push(new THREE.Vector3(1.32, 0, -0.63), new THREE.Vector3(-2.68, 0, -0.63));
         }
-        walkTo(chair?.standPoint ?? thing.standPoint, thing.id, route);
+        walkTo(chairEntry?.point ?? thing.standPoint, thing.id, route);
     }
 
     function faceDesk() {
+        if (me.seat.park) return;
+        if (!chairAtDesk()) {
+            standUp();
+            me.seat.afterStanding = computer;
+            return;
+        }
         saveChairYaw();
+        saveChairPosition();
         if (me.seat.previousYaw === undefined) me.seat.previousYaw = me.seat.seat.standYaw;
         me.seat.useComputer = true;
     }
@@ -397,9 +485,23 @@ export async function createWorld({
     }
 
     function arrive(thing) {
-        if (thing === computer || thing.kind === 'seat') {
-            me.seat = { seat: thing === computer ? room.chair : thing, t: 0, rising: false };
-            if (thing === computer) faceDesk();
+        if (thing === computer && computerChairEntry) {
+            releaseKeys();
+            const [left, right] = room.chair.grips.map((grip) => grip.getWorldPosition(new THREE.Vector3()));
+            const entry = me.position.clone();
+            const target = left.distanceToSquared(entry) < right.distanceToSquared(entry) ? left : right;
+            target.y += 0.054;
+            const direction = target.clone().sub(entry).setY(-0.36).normalize();
+            target.addScaledVector(direction, -0.085);
+            chairGrab = { entry, target, direction, age: 0 };
+            computerChairEntry = null;
+            setMode('chairgrab');
+        } else if (thing === computer) {
+            manualDeskHeight = null;
+            releaseKeys();
+            setMode('deskadjust');
+        } else if (thing.kind === 'seat') {
+            me.seat = { seat: thing, t: 0, rising: false, entry: me.position.clone() };
             releaseKeys();
             setMode('sit');
         } else if (thing === room.door) {
@@ -432,11 +534,11 @@ export async function createWorld({
         } else if (thing.kind === 'guitar') {
             pickUpGuitar();
         } else if (thing === room.blind) {
-            const button = thing.button();
-            const wristTarget = button.getWorldPosition(new THREE.Vector3());
-            wristTarget.z += 0.12;
-            me.blindPress = { button, wristTarget, restZ: button.position.z, age: 0 };
-            setMode('blindpress');
+            startButtonPress(thing.button(), 'z', thing.act);
+        } else if (thing.kind === 'desk-height') {
+            startButtonPress(thing.button, 'y', () => {
+                manualDeskHeight = thing.height;
+            });
         } else {
             thing.act();
             setMode('explore');
@@ -444,6 +546,7 @@ export async function createWorld({
     }
 
     function leave() {
+        if (mode === 'deskadjust') setMode('explore');
         if (mode === 'records') setMode('explore');
         if (mode === 'turntable' || mode === 'turntablefocus') {
             turntableDrag = null;
@@ -660,13 +763,25 @@ export async function createWorld({
     }
 
     function onKeyDown(event) {
+        if (mode === 'chairrace') {
+            if (event.code === 'Escape') leaveRace();
+            else if (RACE_KEYS[event.code]) race?.input(RACE_KEYS[event.code], true);
+            else return;
+            event.preventDefault();
+            return;
+        }
+        if (event.code === 'Space' && !event.repeat && enterRace()) {
+            event.preventDefault();
+            return;
+        }
+        if (mode === 'desk' && !event.metaKey && !event.ctrlKey && (event.key.length === 1 || event.key === 'Backspace')) keyTap = 1;
         if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable="true"]')) return;
         if (audioDebug && event.code === 'KeyV' && (roaming() || mode === 'turntable') && !inLab) {
             event.preventDefault();
             if (!event.repeat) toggleAudioZones();
             return;
         }
-        if (['records', 'turntable', 'turntablefocus'].includes(mode) && event.code === 'Escape') {
+        if (['records', 'turntable', 'turntablefocus', 'deskadjust'].includes(mode) && event.code === 'Escape') {
             event.preventDefault();
             leave();
             return;
@@ -695,8 +810,8 @@ export async function createWorld({
         if (!roaming()) return;
         const name = KEYS[event.code];
         if (mode === 'sit') {
-            if (name === 'left' || name === 'right') held[name] = true;
-            else if (name || ['KeyE', 'Enter', 'Escape'].includes(event.code)) standUp();
+            if (name) held[name] = true;
+            else if (['KeyE', 'Enter', 'Escape'].includes(event.code)) standUp();
             else return;
             event.preventDefault();
             return;
@@ -715,16 +830,20 @@ export async function createWorld({
     }
 
     function onKeyUp(event) {
+        if (RACE_KEYS[event.code]) race?.input(RACE_KEYS[event.code], false);
         if (PAD[event.code]) game.release(PAD[event.code]);
         const name = KEYS[event.code];
         if (name) held[name] = false;
         if (name === 'left' || name === 'right') saveChairYaw();
+        if (name === 'forward' || name === 'back') saveChairPosition();
     }
 
     const releaseKeys = () => {
         Object.keys(held).forEach((name) => { held[name] = false; });
         game.releaseAll();
+        race?.clearInput();
         saveChairYaw();
+        saveChairPosition();
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -732,10 +851,17 @@ export async function createWorld({
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    function moveDeskMouse(event) {
+        if (mode !== 'desk' || event.pointerType !== 'mouse') return;
+        mouseTravel.x = THREE.MathUtils.clamp(mouseTravel.x + (event.movementX || 0) * 0.00016, -0.045, 0.045);
+        mouseTravel.y = THREE.MathUtils.clamp(mouseTravel.y + (event.movementY || 0) * 0.00016, -0.04, 0.04);
+    }
+    window.addEventListener('pointermove', moveDeskMouse);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', releaseKeys);
     window.addEventListener('pagehide', saveChairYaw);
+    window.addEventListener('pagehide', saveChairPosition);
 
     // --- Layout ----------------------------------------------------------------------------------------
     let viewportWidth = 0;
@@ -813,22 +939,131 @@ export async function createWorld({
         return { target: recordWrist.addScaledVector(recordHandDirection, -0.085), direction: recordHandDirection, elbow: recordElbow, weight };
     }
 
-    function moveBlindPress(dt) {
-        const press = me.blindPress;
+    function startButtonPress(button, axis, act) {
+        releaseKeys();
+        me.buttonPress = { button, axis, act, rest: button.position[axis], age: 0, wrist: new THREE.Vector3() };
+        setMode('buttonpress');
+    }
+
+    const deskButtonDirection = new THREE.Vector3(0, -0.5, -1).normalize();
+    function moveButtonPress(dt) {
+        const press = me.buttonPress;
         if (!press) return null;
         const releaseAt = BLIND_REACH_SECONDS + BLIND_HOLD_SECONDS;
         const endAt = releaseAt + BLIND_REACH_SECONDS;
-        if (press.age < BLIND_REACH_SECONDS && press.age + dt >= BLIND_REACH_SECONDS) room.blind.act();
+        if (press.age < BLIND_REACH_SECONDS && press.age + dt >= BLIND_REACH_SECONDS) press.act();
         press.age += dt;
         const extension = Math.min(press.age, endAt - press.age) / BLIND_REACH_SECONDS;
         const weight = easeInOutCubic(THREE.MathUtils.clamp(extension, 0, 1));
         const depression = 1 - Math.min(1, Math.max(BLIND_REACH_SECONDS - press.age, press.age - releaseAt, 0) / 0.05);
-        press.button.position.z = press.restZ - depression * 0.007;
+        press.button.position[press.axis] = press.rest - depression * 0.007;
+        const target = press.button.getWorldPosition(press.wrist);
+        const deskButton = press.axis === 'y';
+        target.z += deskButton ? 0.095 : 0.12;
+        if (deskButton) target.y += 0.058;
         if (press.age >= endAt) {
-            me.blindPress = null;
+            me.buttonPress = null;
             setMode('explore');
         }
-        return { target: press.wristTarget, weight };
+        return { target, weight, direction: deskButton ? deskButtonDirection : undefined };
+    }
+
+    function adjustDesk(target, dt) {
+        const height = approach(room.desk.height, target, 0.38, dt);
+        if (height !== room.desk.height) room.desk.setHeight(height);
+        return height === target;
+    }
+
+    function focusDesk() {
+        view.shot = deskShot;
+        setMode('focus');
+    }
+
+    function rollChairTo(target, dt) {
+        const chair = room.chair;
+        const { distance, x, z } = directionTo(chair.seatPoint, target);
+        const step = dt * 0.95;
+        if (distance <= step) {
+            chair.setPosition(target.x, target.z);
+            return true;
+        }
+        chair.setPosition(chair.seatPoint.x + x * step, chair.seatPoint.z + z * step);
+        return false;
+    }
+
+    function moveChairGrab(dt) {
+        if (!chairGrab) return null;
+        const grab = chairGrab;
+        grab.age += dt;
+        const weight = easeInOutCubic(Math.min(1, grab.age / 0.26));
+        if (grab.age >= 0.43) {
+            me.seat = { seat: room.chair, t: 0, rising: false, entry: grab.entry };
+            faceDesk();
+            chairGrab = null;
+            setMode('sit');
+        }
+        return { target: grab.target, direction: grab.direction, weight, crouch: weight * 0.2 };
+    }
+
+    function driveChair(seat, dt) {
+        const turn = Number(Boolean(held.left)) - Number(Boolean(held.right));
+        if (turn) {
+            me.seat.previousYaw = undefined;
+            seat.setYaw(wrapAngle(seat.standYaw + turn * dt * 2.8));
+            chairRotated = true;
+        }
+        const throttle = Number(Boolean(held.forward)) - Number(Boolean(held.back));
+        if (!throttle) return;
+        const { x, z } = seat.seatPoint;
+        const step = throttle * dt * 1.55;
+        const next = resolveCollisions(
+            { x: x + Math.sin(seat.standYaw) * step, z: z + Math.cos(seat.standYaw) * step },
+            0.36, chairObstacles, room.bounds,
+        );
+        if (next.x !== x || next.z !== z) {
+            seat.setPosition(next.x, next.z);
+            chairMoved = true;
+        }
+    }
+
+    function canEnterRace() {
+        return !inLab && mode === 'sit' && me.seat?.t === 1 && !me.seat.rising
+            && !me.seat.park && !me.seat.useComputer && room.raceHatch.contains(room.chair.seatPoint);
+    }
+
+    function enterRace() {
+        if (!canEnterRace()) return false;
+        releaseKeys();
+        hatchAge = 0;
+        setMode('chairdrop');
+        return true;
+    }
+
+    function startRace(circuit) {
+        if (mode !== 'chairrace' || !CIRCUITS[circuit]) return;
+        race?.dispose();
+        race = createChairRace(circuit, {
+            avatar: player.object, chair: room.chair.object, sleeve: carriedRecord?.sleeve, room: room.root,
+        });
+        race.step(0);
+        nextRaceReport = 0;
+        onRace(race.snapshot());
+    }
+
+    function showRaceCircuits() {
+        if (mode !== 'chairrace') return;
+        race?.dispose();
+        race = null;
+        onRace(null);
+    }
+
+    function leaveRace() {
+        if (mode !== 'chairrace') return;
+        showRaceCircuits();
+        room.raceHatch.open(0);
+        room.chair.object.position.y = 0;
+        player.object.position.copy(me.position);
+        setMode('sit');
     }
 
     function moveMe(dt) {
@@ -861,8 +1096,9 @@ export async function createWorld({
             // Slow into a goal so he doesn't overshoot it
             const step = me.goal ? Math.min(me.speed * dt, directionTo(me.position, me.goal.point).distance) : me.speed * dt;
             const before = me.position.clone();
+            const wanted = { x: me.position.x + direction.x * step, z: me.position.z + direction.z * step };
             const next = resolveCollisions(
-                { x: me.position.x + direction.x * step, z: me.position.z + direction.z * step },
+                wanted,
                 PLAYER_RADIUS, inLab ? room.lab.colliders : room.colliders, room.bounds,
             );
             me.position.set(next.x, 0, next.z);
@@ -872,8 +1108,12 @@ export async function createWorld({
                 me.goal.stuck += dt;
                 if (me.goal.stuck > 0.4) {
                     const then = thingById[me.goal.then];
-                    if (then && then !== computer && then.kind !== 'seat' && nearestThing() === then) me.arrivedAt = then.id;
+                    if (then === computer && nearDesk()) {
+                        if (me.position.distanceTo(room.chair.seatPoint) > 0.88) computerChairEntry = null;
+                        if (computerChairEntry || me.position.distanceTo(computer.standPoint) < 0.45) me.arrivedAt = then.id;
+                    } else if (then && then.kind !== 'seat' && nearestThing() === then) me.arrivedAt = then.id;
                     me.goal = null;
+                    if (!me.arrivedAt && mode === 'approach') setMode('explore');
                 }
             }
         }
@@ -901,7 +1141,8 @@ export async function createWorld({
         // Got there: face the thing, then use it
         const arrived = me.arrivedAt && thingById[me.arrivedAt];
         if (arrived) {
-            const yaw = arrived === computer ? room.chair.standYaw : arrived.standYaw;
+            const yaw = arrived === computer && computerChairEntry
+                ? yawOf(directionTo(me.position, room.chair.seatPoint)) : arrived.standYaw;
             me.yaw = turnTowards(me.yaw, yaw, dt * 8);
             if (Math.abs(wrapAngle(me.yaw - yaw)) < 0.02) {
                 me.arrivedAt = null;
@@ -913,53 +1154,62 @@ export async function createWorld({
         }
         if (mode !== 'approach' && me.arrivedAt) me.arrivedAt = null;
 
-        // Keep the chair and its front access point aligned as it swivels.
+        if (mode === 'deskadjust' && adjustDesk(room.desk.standingHeight, dt)) focusDesk();
+        if (manualDeskHeight !== null && adjustDesk(manualDeskHeight, dt)) manualDeskHeight = null;
+
         let sitting = 0;
         if (me.seat) {
             const { seat } = me.seat;
             me.seat.t = me.seat.rising ? Math.max(0, me.seat.t - dt / SIT_SECONDS) : Math.min(1, me.seat.t + dt / SIT_SECONDS);
             sitting = easeInOutCubic(me.seat.t);
-            me.position.lerpVectors(seat.standPoint, seat.seatPoint, easeInOutCubic(Math.min(1, me.seat.t * 1.6)));
             if (me.seat.useComputer && me.seat.t === 1) {
+                manualDeskHeight = null;
                 const deskYaw = Math.PI;
                 seat.setYaw(turnTowards(seat.standYaw, deskYaw, dt * 5));
-                if (Math.abs(wrapAngle(seat.standYaw - deskYaw)) < 0.02) {
-                    seat.setYaw(deskYaw);
-                    me.seat.useComputer = false;
-                    view.shot = deskShot;
-                    setMode('focus');
+                const lowered = adjustDesk(room.desk.seatedHeight, dt);
+                if (seat.standYaw === deskYaw) {
+                    me.seat.park ??= seat.seatPoint.clone();
+                    if (rollChairTo(room.desk.dockPoint, dt) && lowered) {
+                        me.seat.useComputer = false;
+                        focusDesk();
+                    }
                 }
+            } else if ((mode === 'leave' || mode === 'sit') && me.seat.park) {
+                if (rollChairTo(me.seat.park, dt)) me.seat.park = null;
             } else if (mode === 'sit' && !me.seat.rising && me.seat.t === 1) {
-                const spin = Number(Boolean(held.left)) - Number(Boolean(held.right));
-                if (spin) {
-                    me.seat.previousYaw = undefined;
-                    seat.setYaw(wrapAngle(seat.standYaw + spin * dt * 2.8));
-                    chairRotated = true;
-                }
+                driveChair(seat, dt);
             }
-            me.yaw = seat.standYaw;
+            const entry = !me.seat.rising && me.seat.entry ? me.seat.entry : seat.standPoint;
+            me.position.lerpVectors(entry, seat.seatPoint, easeInOutCubic(Math.min(1, me.seat.t * 1.6)));
+            me.yaw = me.seat.entry && me.seat.t < 1 && !me.seat.rising ? turnTowards(me.yaw, seat.standYaw, dt * 8) : seat.standYaw;
             if (me.seat.rising && me.seat.t === 0) {
                 if (me.seat.previousYaw !== undefined) seat.setYaw(me.seat.previousYaw);
+                const next = me.seat.afterStanding;
                 me.seat = null;
                 releaseKeys();
                 setMode('explore');
+                if (next) interact(next);
             }
         }
 
         const playing = withGuitar() ? moveGuitar(dt) : null;
         player.object.position.copy(me.position);
         player.object.rotation.set(0, me.yaw, 0);
-        const pressing = moveBlindPress(dt) ?? moveRecordCue(dt) ?? moveDoorKnock(dt);
+        const deskHands = mode === 'focus' || mode === 'desk' ? room.desk.hands : null;
+        const pressing = moveChairGrab(dt) ?? moveButtonPress(dt) ?? moveRecordCue(dt) ?? moveDoorKnock(dt);
         const sleeve = carriedRecord?.sleeve;
         if (sleeve) {
             if (!recordCue) sleeve.position.y = 1.04 - sitting * 0.34;
-            sleeve.visible = !playing && !pressing;
+            sleeve.visible = !playing && !pressing && !deskHands;
         }
         const age = encounter?.hunt ? encounter.age : 0;
         const buckle = THREE.MathUtils.smoothstep(age, 2.41, 2.65) * (1 - THREE.MathUtils.smoothstep(age, 2.77, 3.12));
         const recovery = THREE.MathUtils.smoothstep(age, 4.64, 5.32) * (1 - THREE.MathUtils.smoothstep(age, 5.32, 6.04));
         const onSide = THREE.MathUtils.smoothstep(age, 2.77, 3.12) * (1 - THREE.MathUtils.smoothstep(age, 4.64, 5.32));
-        player.update(dt, direction ? me.speed : 0, Math.max(sitting, buckle * 0.8 + onSide * 0.16 + recovery * 0.75), playing, pressing, sleeve?.visible ? sleeve : null);
+        keyTap = Math.max(0, keyTap - dt * 11);
+        if (deskHands) room.desk.moveMouse(mouseTravel.x, mouseTravel.y);
+        const bodyLower = Math.max(sitting, pressing?.crouch ?? 0, buckle * 0.8 + onSide * 0.16 + recovery * 0.75);
+        player.update(dt, direction ? me.speed : 0, bodyLower, playing, pressing, sleeve?.visible ? sleeve : null, deskHands, keyTap);
     }
 
     function moveDoorKnock(dt) {
@@ -1097,12 +1347,18 @@ export async function createWorld({
 
         // He'd fill the lens as it passes his head (unless the shot is of him)
         player.object.visible = shot.keepPlayer || t < 0.45;
+        // The seated chair back can surround the monitor camera at narrower viewport ratios.
+        const hideChair = Boolean(me.seat) && shot === deskShot && t >= 0.45;
+        if (chairHiddenForDesk !== hideChair) {
+            chairHiddenForDesk = hideChair;
+            room.chair.object.traverse((part) => part.layers.set(hideChair ? HIDDEN_LAYER : 0));
+        }
     }
 
     function updatePrompt() {
         let thing = null;
         let label = null;
-        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.rising && !me.seat.useComputer) {
+        if (mode === 'sit' && me.seat && me.seat.t === 1 && !me.seat.rising && !me.seat.useComputer && !me.seat.park) {
             thing = me.seat.seat;
             label = 'Stand up';
         } else if ((mode === 'explore' || mode === 'approach') && !me.goal) {
@@ -1166,7 +1422,31 @@ export async function createWorld({
         const now = performance.now();
         const dt = Math.min((now - last) / 1000, 0.05);
         last = now;
+        if (mode === 'chairrace') {
+            if (race) {
+                race.step(dt);
+                race.render(renderer, camera.aspect);
+                if (now >= nextRaceReport) {
+                    onRace(race.snapshot());
+                    nextRaceReport = now + 85;
+                }
+            }
+            return;
+        }
         moveMe(dt);
+        const available = canEnterRace();
+        if (raceAvailable !== available) {
+            raceAvailable = available;
+            onRaceAvailable(available);
+        }
+        if (mode === 'chairdrop') {
+            hatchAge += dt;
+            room.raceHatch.open(easeInOutCubic(Math.min(1, hatchAge / 0.44)));
+            const fall = Math.max(0, hatchAge - 0.23);
+            room.chair.object.position.y = -(fall ** 2) * 6;
+            player.object.position.y = room.chair.object.position.y;
+            if (hatchAge >= 1.05) setMode('chairrace');
+        }
         updateHaunting(dt);
         moveCamera(dt);
         updateWalls(inLab ? room.lab.walls : room.walls, camera.position, dt);
@@ -1196,6 +1476,8 @@ export async function createWorld({
 
     return {
         interact: () => interact(),
+        enterRace, startRace, showRaceCircuits, leaveRace,
+        raceInput: (action, down) => race?.input(action, down),
         backXbox,
         toggleAudioZones,
         // The guitar's on-screen keys
@@ -1219,13 +1501,17 @@ export async function createWorld({
             canvas.removeEventListener('pointercancel', onPointerUp);
             canvas.removeEventListener('wheel', onWheel);
             window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('pointermove', moveDeskMouse);
             window.removeEventListener('keyup', onKeyUp);
             window.removeEventListener('blur', releaseKeys);
             window.removeEventListener('pagehide', saveChairYaw);
+            window.removeEventListener('pagehide', saveChairPosition);
             saveChairYaw();
+            saveChairPosition();
             player.dispose();
             screen.dispose();
             game.dispose();
+            race?.dispose();
             guitarSound.dispose();
             ghostSound.dispose();
             room.door.haunting.dispose();

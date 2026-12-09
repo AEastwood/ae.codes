@@ -67,6 +67,7 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
     const bindOrientation = ears[0].getWorldQuaternion(new THREE.Quaternion()).invert();
     const forward = new THREE.Vector3();
     const up = new THREE.Vector3();
+    const roomReach = Math.hypot(room.width, room.depth) || 2;
 
     function enable() {
         if (!context && typeof AudioContext !== 'undefined') {
@@ -141,7 +142,7 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
     }
 
     function update(inLab, dt = 1 / 60) {
-        const reach = THREE.MathUtils.lerp(2, Math.hypot(room.width, room.depth), volume ** 1.4);
+        const reach = THREE.MathUtils.lerp(2, roomReach, volume ** 1.4);
         if (debug && zones.visible && lastZoneVolume !== volume) {
             lastZoneVolume = volume;
             for (const { direction, position, lobe } of emitters) {
@@ -156,14 +157,17 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
         ears[1].getWorldPosition(rightEar);
         midpoint.lerp(rightEar, 0.5);
         ears[0].getWorldQuaternion(targetOrientation).multiply(bindOrientation);
-        const blend = hasPose ? 1 - Math.exp(-dt / 0.045) : 1;
-        listening.lerp(midpoint, blend);
-        orientation.slerp(targetOrientation, blend);
-        hasPose = true;
+        if (Number.isFinite(midpoint.lengthSq()) && Number.isFinite(targetOrientation.lengthSq())) {
+            const blend = hasPose && Number.isFinite(dt) ? 1 - Math.exp(-Math.max(0, dt) / 0.045) : 1;
+            listening.lerp(midpoint, blend);
+            orientation.slerp(targetOrientation, blend);
+            hasPose = true;
+        }
         const loudness = volume ** 1.35;
         if (!channels) {
             const distance = Math.min(...emitters.map(({ position }) => position.distanceTo(listening)));
-            audio.volume = inLab ? 0 : loudness / (1 + (distance / reach) ** 2);
+            const level = loudness / (1 + (distance / reach) ** 2);
+            audio.volume = inLab || !Number.isFinite(level) ? 0 : level;
             return;
         }
         const now = context.currentTime;
@@ -225,7 +229,7 @@ export function createVinylSpatialAudio(audio, speakers, ears, room, debug = fal
         },
         showEars(shown) { for (const marker of earMarkers) marker.visible = shown; },
         get volume() { return volume; },
-        set volume(value) { volume = THREE.MathUtils.clamp(value, 0, 1); },
+        set volume(value) { if (Number.isFinite(value)) volume = THREE.MathUtils.clamp(value, 0, 1); },
         dispose() { if (context && context.state !== 'closed') void context.close().catch(() => {}); },
     };
 }

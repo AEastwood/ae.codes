@@ -199,6 +199,8 @@ export function createPlayer(asset, gradientMap) {
     const recordArms = [[-1, rightArm], [1, leftArm]];
     const towardWall = new THREE.Vector3(0, 0, -1);
     const buttonElbow = new THREE.Vector3(0.5, -1, 0);
+    const keyboardElbow = new THREE.Vector3(-0.45, -1, 0.15);
+    const mouseElbow = new THREE.Vector3(0.45, -1, 0.15);
     const wristTarget = new THREE.Vector3();
     const handDirection = new THREE.Vector3();
     const elbowDirection = new THREE.Vector3();
@@ -223,7 +225,7 @@ export function createPlayer(asset, gradientMap) {
       sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the chair
       playing: { hold, strum, fret }, each 0..1, while he has the guitar
     */
-    function update(dt, speed, sitting = 0, playing = null, pressing = null, sleeve = null) {
+    function update(dt, speed, sitting = 0, playing = null, pressing = null, sleeve = null, deskHands = null, keyTap = 0) {
         if (posedNeck) {
             neck.quaternion.copy(neckRest);
             posedNeck = false;
@@ -246,6 +248,12 @@ export function createPlayer(asset, gradientMap) {
         mixer.update(dt);
         if (pressing?.weight > 0) {
             rightArm?.pose(pressing.target, pressing.weight, pressing.direction ?? towardWall, pressing.elbow ?? buttonElbow);
+        }
+        if (deskHands) {
+            wristTarget.copy(deskHands.left);
+            wristTarget.y -= keyTap * 0.018;
+            leftArm?.pose(wristTarget, 1, towardWall, keyboardElbow);
+            rightArm?.pose(deskHands.right, 1, towardWall, mouseElbow);
         }
         if (sleeve) {
             for (const [side, arm] of recordArms) {

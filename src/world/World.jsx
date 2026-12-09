@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import socials from '../data/socials.json';
+import ChairRacePanel from './ChairRacePanel';
 import Desktop from './desktop/Desktop';
 import GuitarPanel from './guitar/GuitarPanel';
 import { DESIGN, DESKTOP_WALLPAPER } from './desktop/windows';
@@ -50,6 +51,8 @@ export default function World() {
     const [record, setRecord] = useState(null);
     const [turntableControl, setTurntableControl] = useState(null);
     const [audioZones, setAudioZones] = useState(false);
+    const [race, setRace] = useState(null);
+    const [raceAvailable, setRaceAvailable] = useState(false);
     const [compact, setCompact] = useState(isCompact);
     const [touch] = useState(isCoarsePointer);
     // The guitar: notes or chords, and the last key played (a fresh object each time, to light it up)
@@ -89,6 +92,8 @@ export default function World() {
                 onRecord: (next) => !cancelled && setRecord(next),
                 onTurntableControl: (label) => !cancelled && setTurntableControl(label),
                 onAudioZones: (shown) => !cancelled && setAudioZones(shown),
+                onRace: (snapshot) => !cancelled && setRace(snapshot),
+                onRaceAvailable: (available) => !cancelled && setRaceAvailable(available),
                 audioDebug: localAudioDebug(),
                 getDesktop: () => desktopRef.current,
                 onGuitar: ({ style, key, time }) => {
@@ -192,7 +197,7 @@ export default function World() {
     const strumming = mode === 'guitar';
     const atTurntable = mode === 'turntable';
     const HINTS = {
-        sit: touch ? 'Tap the monitor to use the PC · tap the room to stand up' : 'A / D to spin · click the monitor to use the PC · E to stand up',
+        sit: touch ? 'Tap the monitor to use the PC · tap the room to stand up' : 'W / S to roll · A / D to steer · click the monitor to use the PC · E to stand up',
         play: touch ? 'Tap the TV to select or play' : 'Arrows / WASD to move · Enter to select · Esc to go back',
     };
     const hint = HINTS[mode] ?? (touch
@@ -206,6 +211,20 @@ export default function World() {
             ref={containerRef}
             className="relative h-screen w-screen overflow-hidden bg-[#0d0f1a] text-gray-100 select-none"
         >
+            {mode === 'sit' && raceAvailable && (
+                <button type="button"
+                    className="absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-full border border-[#73f3df]/70 bg-[#121627]/90 px-4 py-2 font-mono text-xs text-white"
+                    onClick={() => engineRef.current?.enterRace()}>
+                    {touch ? 'Open trapdoor' : 'Space · Open trapdoor'}
+                </button>
+            )}
+            {mode === 'chairrace' && (
+                <ChairRacePanel race={race} touch={touch}
+                    startRace={(circuit) => engineRef.current?.startRace(circuit)}
+                    chooseCircuit={() => engineRef.current?.showRaceCircuits()}
+                    leave={() => engineRef.current?.leaveRace()}
+                    input={(action, down) => engineRef.current?.raceInput(action, down)} />
+            )}
 
             <h1 className="sr-only">Adam Eastwood</h1>
 

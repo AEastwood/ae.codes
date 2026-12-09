@@ -4,6 +4,20 @@ import { createVinylSpatialAudio } from './vinylSpatialAudio';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('keeps native playback volume finite when an ear pose or knob input is invalid', () => {
+    vi.stubGlobal('AudioContext', undefined);
+    const media = new Audio();
+    const speakers = [{ speaker: new THREE.Object3D() }, { speaker: new THREE.Object3D() }];
+    const ears = [new THREE.Object3D(), new THREE.Object3D()];
+    const sound = createVinylSpatialAudio(media, speakers, ears, { width: 9, depth: 7, height: 3 });
+    sound.update(false);
+    const initial = media.volume;
+    ears[0].position.x = NaN;
+    sound.volume = NaN;
+    expect(() => sound.update(false)).not.toThrow();
+    expect(media.volume).toBe(initial);
+});
+
 it.each(['AudioParams', 'legacy methods'])('routes spatial stereo using listener %s', (listenerApi) => {
     const param = () => ({ value: 0, setTargetAtTime: vi.fn() });
     const node = () => ({ connect: vi.fn((destination) => destination), gain: param(), frequency: param(), Q: param(), positionX: param(), positionY: param(), positionZ: param() });

@@ -4,6 +4,7 @@ import manchesterWindow from '../assets/manchester-apartment-view.webp';
 import { buildAlienLab, buildPassage, PASSAGE_Z } from './alienLab';
 import { buildPurpleGuitar } from './guitar/instrument';
 import { buildHaunting } from './hauntedDoor';
+import { distanceToBox, PLAYER_RADIUS } from './movement';
 import { RECORDS } from './records';
 import { createOutlineMaterial, hullGeometry } from './toon';
 
@@ -430,7 +431,7 @@ function buildPcTower(desk, kit, x, y, z, rgb, accent) {
     return [frontPanel, window];
 }
 
-function buildDeskAudio(desk, kit, x, top, underside, frontEdge) {
+function buildDeskAudio(desk, base, kit, x, top, underside, frontEdge) {
     const grille = kit.toon('#ffffff', { map: canvasTexture(96, 96, (ctx) => {
         const cone = ctx.createRadialGradient(43, 42, 4, 48, 48, 48);
         cone.addColorStop(0, '#5f636b');
@@ -477,7 +478,7 @@ function buildDeskAudio(desk, kit, x, top, underside, frontEdge) {
         });
     }
     speaker(desk, 'Z906 centre channel', 0.166, 0.099, 0.093, 0.035, { x, y: top + 0.05, z: BACK + 0.375 });
-    speaker(desk, 'Z906 subwoofer', 0.28, 0.292, 0.318, 0.109, { x: x + 0.88, y: 0.146, z: BACK + 0.31 });
+    speaker(base, 'Z906 subwoofer', 0.28, 0.292, 0.318, 0.109, { x: x + 0.88, y: 0.146, z: BACK + 0.31 });
 
     const consoleHeight = 0.054;
     const consoleDepth = 0.079;
@@ -510,18 +511,25 @@ function buildDeskAudio(desk, kit, x, top, underside, frontEdge) {
 }
 
 function buildDesk(root, kit, terminalTexture) {
+    const base = new THREE.Group();
     const desk = new THREE.Group();
     desk.name = 'desk';
-    root.add(desk);
+    base.add(desk);
+    root.add(base);
     const { x, width, depth, top } = DESK;
     const zc = BACK + 0.02 + depth / 2;
     const topThickness = 0.045;
+    const front = zc + depth / 2;
+    const standingHeight = 1.13;
+    let currentHeight = standingHeight;
+    const legs = [];
 
     kit.box(desk, width, topThickness, depth, COLOURS.deskTop, { x, y: top - topThickness / 2, z: zc });
     for (const side of [-1, 1]) {
         const lx = x + side * (width / 2 - 0.14);
-        kit.box(desk, 0.07, top - 0.045, 0.07, COLOURS.metal, { x: lx, y: (top - 0.045) / 2, z: zc });
-        kit.box(desk, 0.09, 0.04, depth - 0.08, COLOURS.metal, { x: lx, y: 0.02, z: zc });
+        kit.box(base, 0.085, 0.52, 0.085, COLOURS.metal, { x: lx, y: 0.27, z: zc });
+        kit.box(base, 0.09, 0.04, depth - 0.08, COLOURS.metal, { x: lx, y: 0.02, z: zc });
+        legs.push(kit.box(base, 0.057, 1, 0.057, '#545966', { x: lx, y: 0, z: zc }));
         kit.box(desk, 0.06, 0.05, depth - 0.12, COLOURS.metal, { x: lx, y: top - 0.07, z: zc });
     }
     kit.box(desk, width - 0.3, 0.05, 0.04, COLOURS.metal, { x, y: top - 0.08, z: BACK + 0.12 });
@@ -587,7 +595,7 @@ function buildDesk(root, kit, terminalTexture) {
 
     const tower = buildPcTower(desk, kit, x + 0.91, top, BACK + 0.38, rgb, accent);
 
-    const speakers = buildDeskAudio(desk, kit, x, top, top - topThickness, zc + depth / 2);
+    const speakers = buildDeskAudio(desk, base, kit, x, top, top - topThickness, front);
 
     // Keep the lamp at the far end, clear of the monitor when the camera moves in.
     const lampX = x - 0.93;
@@ -612,21 +620,71 @@ function buildDesk(root, kit, terminalTexture) {
     glow.position.set(x, SCREEN.y, sz + 0.35);
     desk.add(glow);
 
+    const controlX = x + 0.64;
+    kit.box(desk, 0.19, 0.027, 0.094, '#21252b', { x: controlX, y: top + 0.012, z: front - 0.05 });
+    const heightControls = [standingHeight, top].map((height, index) => {
+        const raises = index === 0;
+        const buttonX = controlX + (index - 0.5) * 0.079;
+        const button = kit.box(desk, 0.067, 0.017, 0.069, '#4c5963', { x: buttonX, y: top + 0.03, z: front - 0.05 });
+        kit.part(button, new THREE.CircleGeometry(0.018, 3), null, {
+            y: 0.009, rx: -Math.PI / 2, rz: raises ? Math.PI / 2 : -Math.PI / 2,
+            material: new THREE.MeshBasicMaterial({ color: '#5fd3c7', toneMapped: false }), outline: false, cast: false,
+        });
+        return {
+            id: raises ? 'desk-up' : 'desk-down', kind: 'desk-height', height, button, targets: [button],
+            standPoint: new THREE.Vector3(buttonX - 0.15, 0, front + 0.3),
+            standYaw: Math.PI,
+            anchor: new THREE.Vector3(buttonX, top + 0.15, front - 0.05),
+            label: () => raises ? 'Raise desk' : 'Lower desk',
+        };
+    });
+
+    const screenCentre = new THREE.Vector3(x, SCREEN.y, sz);
+    const promptAnchor = new THREE.Vector3(x, SCREEN.y + SCREEN.height / 2 + 0.16, sz);
+    const dockPoint = new THREE.Vector3(x + 0.04, 0, front + 0.28);
+    const hands = {
+        left: new THREE.Vector3(x - 0.12, top + 0.054, BACK + 0.69),
+        right: new THREE.Vector3(x + 0.36, top + 0.056, BACK + 0.69),
+    };
+    function setHeight(height) {
+        currentHeight = height;
+        desk.position.y = height - top;
+        screenCentre.y = SCREEN.y + desk.position.y;
+        promptAnchor.y = screenCentre.y + SCREEN.height / 2 + 0.16;
+        deskLamp.anchor.y = height + 0.75;
+        hands.left.y = height + 0.054;
+        hands.right.y = height + 0.056;
+        for (const control of heightControls) control.anchor.y = height + 0.15;
+        for (const leg of legs) {
+            leg.scale.y = height - 0.42;
+            leg.position.y = 0.375 + leg.scale.y / 2;
+        }
+    }
+    setHeight(standingHeight);
     return {
         targets: [housing, screen, keyboard, mouse, ...tower],
         screen,
         collider: { minX: x - width / 2, maxX: x + width / 2, minZ: BACK, maxZ: BACK + depth + 0.02 },
-        standPoint: new THREE.Vector3(x - 0.68, 0, BACK + depth + 0.44),
-        standYaw: 2.65,
-        screenCentre: new THREE.Vector3(x, SCREEN.y, sz),
+        standPoint: new THREE.Vector3(x + 0.04, 0, front + 0.25),
+        standYaw: Math.PI,
+        screenCentre,
         screenNormal: new THREE.Vector3(0, 0, 1),
         screenSize: { width: housingWidth, height: housingHeight, frontOffset: screenCurve(housingWidth / 2) },
         speakers,
+        dockPoint, hands, heightControls, setHeight,
+        seatedHeight: top, standingHeight,
+        get height() { return currentHeight; },
+        moveMouse(dx, dz) {
+            mouse.position.x = x + 0.36 + dx;
+            mouse.position.z = BACK + 0.6 + dz;
+            hands.right.x = mouse.position.x;
+            hands.right.z = mouse.position.z + 0.09;
+        },
         updateRgb(seconds) {
             rainbow.offset.x = (seconds * 0.14) % 1;
             accent.color.setHSL((0.96 + seconds * 0.13) % 1, 0.87, 0.61);
         },
-        promptAnchor: new THREE.Vector3(x, SCREEN.y + SCREEN.height / 2 + 0.16, sz),
+        promptAnchor,
         lamp: deskLamp,
     };
 }
@@ -1034,7 +1092,7 @@ function buildMediaWall(root, kit, tvTexture) {
     return { tv, collider: { minX: wall, maxX: wall + depth + 0.04, minZ: zc - length / 2, maxZ: zc + length / 2 } };
 }
 
-function buildOfficeChair(root, kit) {
+function buildOfficeChair(root, kit, desk) {
     const x = DESK.x;
     const z = BACK + 1.75;
     const chair = new THREE.Group();
@@ -1042,6 +1100,7 @@ function buildOfficeChair(root, kit) {
     chair.position.set(x, 0, z);
     root.add(chair);
     const swivel = new THREE.Group();
+    swivel.name = 'chair swivel';
     swivel.rotation.y = Math.PI;
     chair.add(swivel);
     kit.cylinder(chair, 0.048, 0.065, 0.33, '#292a30', { y: 0.25 });
@@ -1054,20 +1113,44 @@ function buildOfficeChair(root, kit) {
     }
     const seat = kit.sphere(swivel, 1, '#282931', { y: 0.46, z: 0.018, sx: 0.3, sy: 0.085, sz: 0.31 });
     const back = kit.sphere(swivel, 1, '#26272d', { y: 0.88, z: -0.264, sx: 0.29, sy: 0.49, sz: 0.077, rx: -0.1 });
+    const grips = [];
     kit.sphere(swivel, 1, '#3b3c44', { y: 1.165, z: -0.233, sx: 0.21, sy: 0.157, sz: 0.077 });
     kit.sphere(swivel, 1, '#34363f', { y: 0.82, z: -0.198, sx: 0.207, sy: 0.29, sz: 0.068 });
     for (const side of [-1, 1]) {
         kit.sphere(swivel, 1, '#2e3038', { x: side * 0.221, y: 0.89, z: -0.202, sx: 0.062, sy: 0.37, sz: 0.086 });
         kit.box(swivel, 0.045, 0.21, 0.045, '#24252e', { x: side * 0.295, y: 0.55, z: 0.08, rx: -0.22 });
-        kit.sphere(swivel, 1, '#3a3c45', { x: side * 0.295, y: 0.66, z: 0.052, sx: 0.06, sy: 0.032, sz: 0.207 });
+        const armrest = kit.sphere(swivel, 1, '#3a3c45', { x: side * 0.295, y: 0.66, z: 0.052, sx: 0.06, sy: 0.032, sz: 0.207 });
+        grips.push(armrest);
     }
     return {
-        id: 'office-chair', kind: 'seat', targets: [seat, back],
+        id: 'office-chair', kind: 'seat', object: chair, targets: [seat, back], grips,
         seatPoint: new THREE.Vector3(x, 0, z), standPoint: new THREE.Vector3(x, 0, z - 0.66), standYaw: Math.PI,
         setYaw(yaw) {
             swivel.rotation.y = yaw;
             this.standYaw = yaw;
-            this.standPoint.set(x + Math.sin(yaw) * 0.66, 0, z + Math.cos(yaw) * 0.66);
+            this.standPoint.set(chair.position.x + Math.sin(yaw) * 0.66, 0, chair.position.z + Math.cos(yaw) * 0.66);
+            const accessible = ({ x, z }) => x >= BOUNDS.minX + PLAYER_RADIUS && x <= BOUNDS.maxX - PLAYER_RADIUS
+                && z >= BOUNDS.minZ + PLAYER_RADIUS && z <= BOUNDS.maxZ - PLAYER_RADIUS
+                && distanceToBox({ x, z }, desk.collider) >= PLAYER_RADIUS;
+            // When the chair faces an obstacle, get in from its open side.
+            if (!accessible(this.standPoint)) {
+                for (const angle of [yaw + Math.PI / 2, yaw - Math.PI / 2, yaw + Math.PI]) {
+                    const side = { x: chair.position.x + Math.sin(angle) * 0.66, z: chair.position.z + Math.cos(angle) * 0.66 };
+                    if (!accessible(side)) continue;
+                    this.standPoint.set(side.x, 0, side.z);
+                    break;
+                }
+            }
+        },
+        setPosition(nextX, nextZ) {
+            chair.position.set(nextX, 0, nextZ);
+            this.seatPoint.copy(chair.position);
+            this.anchor.set(nextX, 1.48, nextZ);
+            this.collider.minX = nextX - 0.27;
+            this.collider.maxX = nextX + 0.27;
+            this.collider.minZ = nextZ - 0.27;
+            this.collider.maxZ = nextZ + 0.27;
+            this.setYaw(this.standYaw);
         },
         anchor: new THREE.Vector3(x, 1.48, z), label: () => 'Sit in office chair',
         collider: { minX: x - 0.27, maxX: x + 0.27, minZ: z - 0.27, maxZ: z + 0.27 },
@@ -1408,18 +1491,62 @@ function buildWallEqualizer(mounts, kit) {
     };
 }
 
+function buildRaceHatch(root, kit) {
+    const x = 0.2;
+    const z = 0.7;
+    const radius = 1.65;
+    const halfWidth = W / 2 + T;
+    const halfDepth = D / 2 + T;
+    const shape = new THREE.Shape([
+        new THREE.Vector2(-halfWidth, -halfDepth), new THREE.Vector2(halfWidth, -halfDepth),
+        new THREE.Vector2(halfWidth, halfDepth), new THREE.Vector2(-halfWidth, halfDepth),
+    ]);
+    const cutout = new THREE.Path();
+    cutout.absarc(x, -z, radius, 0, Math.PI * 2, true);
+    shape.holes.push(cutout);
+    const floorGeometry = new THREE.ShapeGeometry(shape, 24);
+    const { position, uv } = floorGeometry.attributes;
+    for (let i = 0; i < position.count; i += 1) {
+        uv.setXY(i, position.getX(i) / (2 * halfWidth) + 0.5, position.getY(i) / (2 * halfDepth) + 0.5);
+    }
+    const floor = kit.part(root, floorGeometry, null, {
+        rx: -Math.PI / 2, outline: false, cast: false, material: kit.toon('#ffffff', { map: floorTexture() }),
+    });
+    floor.name = 'floor';
+    kit.cylinder(root, radius, radius, 3.5, '#111020', {
+        x, y: -1.75, z, material: kit.toon('#111020', { side: THREE.BackSide }), outline: false, cast: false,
+    }, 48);
+    const leaves = [1, -1].map((side) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(x + side * radius, 0, z);
+        root.add(pivot);
+        for (const [r, height, y, colour] of [
+            [radius, 0.09, -0.045, COLOURS.deskTop],
+            [radius, 0.015, 0.0075, COLOURS.rugEdge],
+            [1.45, 0.005, 0.015, COLOURS.rug],
+            [0.7, 0.005, 0.018, '#368d82'],
+        ]) {
+            kit.part(pivot, new THREE.CylinderGeometry(r, r, height, 24, 1, false, side > 0 ? 0 : Math.PI, Math.PI), colour, {
+                x: -side * radius, y, outline: false, cast: false,
+            });
+        }
+        return pivot;
+    });
+    return {
+        contains(point) { return Math.hypot(point.x - x, point.z - z) <= radius - 0.32; },
+        open(amount) {
+            leaves[0].rotation.z = amount * 1.3;
+            leaves[1].rotation.z = -amount * 1.3;
+        },
+    };
+}
+
 export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     const root = new THREE.Group();
     root.name = 'room';
     const kit = createKit(gradientMap);
 
-    const floor = kit.part(root, new THREE.BoxGeometry(W + T * 2, 0.1, D + T * 2), null, {
-        y: -0.05, outline: false, cast: false, material: kit.toon('#ffffff', { map: floorTexture() }),
-    });
-    floor.name = 'floor';
-    const rug = kit.cylinder(root, 1.65, 1.65, 0.015, COLOURS.rugEdge, { x: 0.2, y: 0.0075, z: 0.7, cast: false }, 48);
-    kit.cylinder(rug, 1.45, 1.45, 0.004, COLOURS.rug, { y: 0.009, outline: false, cast: false }, 48);
-    kit.cylinder(rug, 0.7, 0.7, 0.004, '#368d82', { y: 0.012, outline: false, cast: false }, 48);
+    const raceHatch = buildRaceHatch(root, kit);
 
     const walls = buildWalls(root, kit);
     const byName = Object.fromEntries(walls.map((wall) => [wall.name, wall]));
@@ -1438,7 +1565,7 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     poster(byName.front.mounts, 'gorillaz', posterX, WALL_EQUALIZER.y, D / 2 - 0.025, Math.PI, 0.76);
 
     const desk = buildDesk(root, kit, terminalTexture);
-    const chair = buildOfficeChair(root, kit);
+    const chair = buildOfficeChair(root, kit, desk);
     const turntable = buildTurntable(root, kit);
     const crate = buildRecordCrate(root, kit);
     const vinylSpeakers = buildTurntableSpeakers(root, kit);
@@ -1479,12 +1606,12 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     for (const wall of walls) wall.mounts.traverse((object) => { object.castShadow = false; });
 
     // Everything you can walk up to and use, besides the computer
-    const interactions = [desk.lamp, blind, chair, turntable, crate, media.tv, music.guitar, door, bookshelf];
+    const interactions = [desk.lamp, ...desk.heightControls, blind, chair, turntable, crate, media.tv, music.guitar, door, bookshelf];
     for (const interaction of interactions) {
         for (const target of interaction.targets) target.userData.interaction = interaction.id;
     }
 
-    return { root, walls, desk, chair, turntable, vinylSpeakers, crate, bookshelf, lab, colliders, occluders, interactions, blind, door, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
+    return { root, walls, desk, chair, raceHatch, turntable, vinylSpeakers, crate, bookshelf, lab, colliders, occluders, interactions, blind, door, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
 }
 
 // Drops any wall the camera is behind (or nearly) down to a stub, raises the rest back up
