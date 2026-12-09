@@ -1,12 +1,10 @@
-import { useCallback } from 'react';
-
 const CDN_BASE = import.meta.env.VITE_CDN_BASE || 'https://cdn.esg.sh/ae-codes';
 
-export function useCdn() {
-    const getUri = useCallback((path) => {
-        const cleanPath = path.replace(/^\/+/, '').replace(/\/+$/, '');
-        return `${CDN_BASE}/${cleanPath}`;
-    }, []);
+export function getCdnUri(path) {
+    const cleanPath = path.replace(/^\/+/, '').replace(/\/+$/, '');
+    return `${CDN_BASE.replace(/\/+$/, '')}/${cleanPath}`;
+}
 
-    return { getUri };
+export function useCdn() {
+    return { getUri: getCdnUri };
 }

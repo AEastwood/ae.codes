@@ -1,11 +1,12 @@
 import meteoraCover from '../assets/linkin-park-meteora.webp';
 import rideTheLightningCover from '../assets/metallica-ride-the-lightning.webp';
 import slipknotCover from '../assets/slipknot-slipknot.webp';
+import { getCdnUri } from '../hooks/useCdn';
 import recordAudio from './recordAudio.json';
 
 const albumTracks = (album, titles) => titles.map((title, index) => ({
     title,
-    src: `${import.meta.env.BASE_URL}audio/records/${recordAudio[album][index]}.ogg`,
+    src: getCdnUri(`audio/records/${recordAudio[album][index]}.ogg`),
 }));
 
 export const RECORDS = [
