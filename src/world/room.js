@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import demonDaysPoster from '../assets/gorillaz-demon-days.png';
+import { buildPurpleGuitar } from './guitar/instrument';
 import { createOutlineMaterial, hullGeometry } from './toon';
 
 /*
@@ -18,6 +20,7 @@ export const HIDDEN_LAYER = 1;
 export const BOUNDS = { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 };
 
 const DESK = { x: 1.1, width: 2.65, depth: 0.76, top: 1.02 };
+const WALL_EQUALIZER = { x: 0.28, y: 1.72, width: 1.96 };
 // XG49WCR active panel: 32:9 with an 1800 mm horizontal curve.
 const SCREEN = { width: 1.17, height: 1.17 * 9 / 32, radius: 1.8, y: 1.36, z: BACK + 0.235 };
 
@@ -369,14 +372,15 @@ function buildWalls(root, kit) {
 }
 
 function buildPcTower(desk, kit, x, y, z, rgb, accent) {
-    // Core W200 proportions, with the window on the left when viewed from the front.
+    // Tall single-width case. The large window is on the left when viewed from the front.
     const tower = new THREE.Group();
     tower.name = 'gaming PC';
     tower.position.set(x, y, z);
     desk.add(tower);
 
-    const width = 0.475;
-    const height = 0.677;
+    const width = 0.275;
+    const height = 0.79;
+    const rise = height - 0.677;
     const depth = 0.678;
     const side = width / 2;
     const front = depth / 2;
@@ -384,18 +388,18 @@ function buildPcTower(desk, kit, x, y, z, rgb, accent) {
     const dark = '#121316';
     kit.box(tower, width, 0.033, depth, steel, { y: height - 0.0165 });
     kit.box(tower, width, 0.024, depth, steel, { y: 0.062 });
-    kit.box(tower, width, 0.578, 0.02, dark, { y: 0.36, z: -front + 0.01 });
-    kit.box(tower, 0.02, 0.578, depth, steel, { x: side - 0.01, y: 0.36 });
-    kit.box(tower, 0.016, 0.57, depth - 0.035, '#191c23', { x: 0.032, y: 0.36, outline: false });
+    kit.box(tower, width, 0.578 + rise, 0.02, dark, { y: 0.36 + rise / 2, z: -front + 0.01 });
+    kit.box(tower, 0.02, 0.578 + rise, depth, steel, { x: side - 0.01, y: 0.36 + rise / 2 });
+    kit.box(tower, 0.016, 0.57 + rise, depth - 0.035, '#191c23', { x: side - 0.028, y: 0.36 + rise / 2, outline: false });
 
     for (const zWheel of [-0.26, 0.26]) {
-        for (const xWheel of [-0.17, 0.17]) {
+        for (const xWheel of [-0.085, 0.085]) {
             kit.box(tower, 0.045, 0.013, 0.049, steel, { x: xWheel, y: 0.047, z: zWheel, outline: false });
             kit.cylinder(tower, 0.022, 0.022, 0.022, dark, { x: xWheel, y: 0.022, z: zWheel, rz: Math.PI / 2, outline: false });
         }
     }
-    for (const xRail of [-side + 0.011, 0, side - 0.011]) {
-        kit.box(tower, 0.022, 0.589, 0.032, steel, { x: xRail, y: 0.354, z: front - 0.017 });
+    for (const xRail of [-side + 0.011, side - 0.011]) {
+        kit.box(tower, 0.022, 0.589 + rise, 0.032, steel, { x: xRail, y: 0.354 + rise / 2, z: front - 0.017 });
     }
 
     const meshMap = canvasTexture(224, 512, (ctx) => {
@@ -411,19 +415,22 @@ function buildPcTower(desk, kit, x, y, z, rgb, accent) {
         }
     });
     const grille = kit.toon('#ffffff', { map: meshMap });
-    const frontPanels = [];
-    for (const half of [-1, 1]) {
-        const panelX = half * 0.114;
-        frontPanels.push(kit.part(tower, new THREE.PlaneGeometry(0.2, 0.495), null, {
-            x: panelX, y: 0.327, z: front - 0.001, material: grille, outline: false, cast: false,
-        }));
-        kit.box(tower, 0.2, 0.055, 0.024, steel, { x: panelX, y: 0.608, z: front - 0.012, outline: false });
-        kit.cylinder(tower, 0.01, 0.01, 0.003, '#535660', { x: panelX - 0.069, y: 0.613, z: front + 0.001, rx: Math.PI / 2, outline: false });
-        for (let i = 0; i < 4; i += 1) {
-            kit.box(tower, 0.012, 0.005, 0.003, '#6785a4', { x: panelX - 0.026 + i * 0.024, y: 0.607, z: front + 0.001, outline: false, cast: false });
-        }
+    const frontPanel = kit.part(tower, new THREE.PlaneGeometry(width - 0.046, 0.493 + rise), null, {
+        y: 0.327 + rise / 2, z: front - 0.001, material: grille, outline: false, cast: false,
+    });
+    kit.box(tower, width - 0.046, 0.061, 0.024, steel, { y: 0.608 + rise, z: front - 0.012, outline: false });
+    const buttons = new THREE.MeshBasicMaterial({ color: '#87b6ec', toneMapped: false });
+    for (const buttonX of [-0.079, 0.079]) {
+        const button = kit.cylinder(tower, 0.013, 0.013, 0.005, null, {
+            x: buttonX, y: 0.612 + rise, z: front + 0.001, rx: Math.PI / 2, material: buttons, outline: false,
+        });
+        button.name = 'PC power button';
+        kit.cylinder(button, 0.0095, 0.0095, 0.001, '#323540', { y: 0.003, outline: false, cast: false });
     }
-    kit.part(tower, new THREE.PlaneGeometry(0.393, 0.51), null, {
+    for (let i = 0; i < 4; i += 1) {
+        kit.box(tower, 0.012, 0.005, 0.003, '#6785a4', { x: -0.032 + i * 0.021, y: 0.61 + rise, z: front + 0.001, outline: false, cast: false });
+    }
+    kit.part(tower, new THREE.PlaneGeometry(width - 0.049, 0.51), null, {
         y: height + 0.0005, z: -0.018, rx: -Math.PI / 2, material: grille, outline: false, cast: false,
     });
     const power = new THREE.MeshBasicMaterial({ color: '#70b7ff', toneMapped: false });
@@ -431,29 +438,32 @@ function buildPcTower(desk, kit, x, y, z, rgb, accent) {
         x: -0.009, y: 0.124, z: front + 0.001, material: power, outline: false, cast: false,
     });
 
+    const primary = new THREE.Group();
+    primary.position.set(0.055, rise * 0.65, 0);
+    tower.add(primary);
     // Primary chamber. The motherboard, GPU and memory are visible through the left panel.
-    kit.box(tower, 0.015, 0.305, 0.244, '#16191f', { x: 0.005, y: 0.399, z: -0.141, outline: false });
-    kit.box(tower, 0.048, 0.087, 0.057, '#353940', { x: -0.023, y: 0.49, z: -0.228, outline: false });
-    kit.box(tower, 0.04, 0.036, 0.145, '#42454f', { x: -0.017, y: 0.523, z: -0.165, outline: false });
-    kit.box(tower, 0.035, 0.065, 0.126, '#464750', { x: -0.013, y: 0.31, z: -0.15, outline: false });
+    kit.box(primary, 0.015, 0.305, 0.244, '#16191f', { x: 0.005, y: 0.399, z: -0.141, outline: false });
+    kit.box(primary, 0.048, 0.087, 0.057, '#353940', { x: -0.023, y: 0.49, z: -0.228, outline: false });
+    kit.box(primary, 0.04, 0.036, 0.145, '#42454f', { x: -0.017, y: 0.523, z: -0.165, outline: false });
+    kit.box(primary, 0.035, 0.065, 0.126, '#464750', { x: -0.013, y: 0.31, z: -0.15, outline: false });
     for (let i = 0; i < 4; i += 1) {
-        kit.box(tower, 0.002, 0.006, 0.075, '#9195a4', { x: -0.032, y: 0.307 + i * 0.008, z: -0.142, rx: 0.16, outline: false });
+        kit.box(primary, 0.002, 0.006, 0.075, '#9195a4', { x: -0.032, y: 0.307 + i * 0.008, z: -0.142, rx: 0.16, outline: false });
     }
-    kit.cylinder(tower, 0.036, 0.036, 0.031, '#2b3038', { x: -0.049, y: 0.453, z: -0.153, rz: Math.PI / 2, outline: false });
-    kit.part(tower, new THREE.TorusGeometry(0.026, 0.0024, 6, 28), null, {
+    kit.cylinder(primary, 0.036, 0.036, 0.031, '#2b3038', { x: -0.049, y: 0.453, z: -0.153, rz: Math.PI / 2, outline: false });
+    kit.part(primary, new THREE.TorusGeometry(0.026, 0.0024, 6, 28), null, {
         x: -0.066, y: 0.453, z: -0.153, ry: -Math.PI / 2, material: accent, outline: false, cast: false,
     });
     for (let i = 0; i < 4; i += 1) {
         const ramZ = -0.09 + i * 0.01;
-        kit.box(tower, 0.037, 0.103, 0.007, '#41434d', { x: -0.03, y: 0.452, z: ramZ, outline: false });
+        kit.box(primary, 0.037, 0.103, 0.007, '#41434d', { x: -0.03, y: 0.452, z: ramZ, outline: false });
         const lightBar = new THREE.PlaneGeometry(0.007, 0.098);
         const uv = lightBar.getAttribute('uv');
         for (let j = 0; j < uv.count; j += 1) uv.setXY(j, uv.getY(j) * 0.68 + i * 0.055, 0.5);
-        kit.part(tower, lightBar, null, { x: -0.05, y: 0.452, z: ramZ, ry: -Math.PI / 2, material: rgb, outline: false, cast: false });
+        kit.part(primary, lightBar, null, { x: -0.05, y: 0.452, z: ramZ, ry: -Math.PI / 2, material: rgb, outline: false, cast: false });
     }
-    kit.box(tower, 0.147, 0.067, 0.359, '#2b2d35', { x: -0.069, y: 0.254, z: -0.078 });
-    kit.box(tower, 0.002, 0.013, 0.32, '#787d88', { x: -0.144, y: 0.275, z: -0.078, outline: false });
-    kit.box(tower, 0.002, 0.003, 0.115, null, { x: -0.146, y: 0.224, z: -0.041, material: accent, outline: false, cast: false });
+    kit.box(primary, 0.147, 0.067, 0.359, '#2b2d35', { x: -0.069, y: 0.254, z: -0.078 });
+    kit.box(primary, 0.002, 0.013, 0.32, '#787d88', { x: -0.144, y: 0.275, z: -0.078, outline: false });
+    kit.box(primary, 0.002, 0.003, 0.115, null, { x: -0.146, y: 0.224, z: -0.041, material: accent, outline: false, cast: false });
     const gpuLabel = new THREE.MeshBasicMaterial({
         map: canvasTexture(565, 80, (ctx) => {
             ctx.fillStyle = '#1a1c22';
@@ -466,31 +476,110 @@ function buildPcTower(desk, kit, x, y, z, rgb, accent) {
         }),
         toneMapped: false,
     });
-    kit.part(tower, new THREE.PlaneGeometry(0.3, 0.039), null, {
+    kit.part(primary, new THREE.PlaneGeometry(0.3, 0.039), null, {
         x: -0.145, y: 0.251, z: -0.078, ry: -Math.PI / 2, material: gpuLabel, outline: false, cast: false,
     });
     for (const zFan of [0.032, -0.079, -0.19]) {
-        kit.cylinder(tower, 0.048, 0.048, 0.004, dark, { x: -0.07, y: 0.218, z: zFan, outline: false, cast: false });
-        kit.cylinder(tower, 0.013, 0.013, 0.006, '#545967', { x: -0.07, y: 0.216, z: zFan, outline: false, cast: false });
+        kit.cylinder(primary, 0.048, 0.048, 0.004, dark, { x: -0.07, y: 0.218, z: zFan, outline: false, cast: false });
+        kit.cylinder(primary, 0.013, 0.013, 0.006, '#545967', { x: -0.07, y: 0.216, z: zFan, outline: false, cast: false });
     }
-    kit.box(tower, 0.185, 0.056, 0.238, '#292b31', { x: -0.104, y: 0.111, z: -0.195, outline: false });
+    kit.box(primary, 0.185, 0.056, 0.238, '#292b31', { x: -0.104, y: 0.111, z: -0.195, outline: false });
 
     // Steel framing and hinges surround a single broad left-side window.
-    for (const yFrame of [0.079, 0.643]) {
+    for (const yFrame of [0.079, 0.643 + rise]) {
         kit.box(tower, 0.016, 0.028, depth - 0.024, steel, { x: -side + 0.006, y: yFrame, outline: false });
     }
     for (const zFrame of [-front + 0.023, front - 0.023]) {
-        kit.box(tower, 0.017, 0.548, 0.025, steel, { x: -side + 0.005, y: 0.363, z: zFrame, outline: false });
+        kit.box(tower, 0.017, 0.548 + rise, 0.025, steel, { x: -side + 0.005, y: 0.363 + rise / 2, z: zFrame, outline: false });
     }
-    for (const hingeY of [0.17, 0.555]) {
+    for (const hingeY of [0.17, 0.555 + rise]) {
         kit.box(tower, 0.013, 0.04, 0.022, '#494b51', { x: -side - 0.004, y: hingeY, z: -front + 0.029, outline: false });
     }
-    const window = kit.part(tower, new THREE.PlaneGeometry(depth - 0.072, 0.536), null, {
-        x: -side - 0.002, y: 0.361, ry: -Math.PI / 2,
+    const window = kit.part(tower, new THREE.PlaneGeometry(depth - 0.072, 0.536 + rise), null, {
+        x: -side - 0.002, y: 0.361 + rise / 2, ry: -Math.PI / 2,
         material: new THREE.MeshBasicMaterial({ color: '#a7b9d2', transparent: true, opacity: 0.12, depthWrite: false }),
         outline: false, cast: false,
     });
-    return [...frontPanels, window];
+    return [frontPanel, window];
+}
+
+function buildDeskAudio(desk, kit, x, top, underside, frontEdge) {
+    const grille = kit.toon('#ffffff', { map: canvasTexture(96, 96, (ctx) => {
+        const cone = ctx.createRadialGradient(43, 42, 4, 48, 48, 48);
+        cone.addColorStop(0, '#5f636b');
+        cone.addColorStop(0.35, '#30343a');
+        cone.addColorStop(0.75, '#454950');
+        cone.addColorStop(1, '#121418');
+        ctx.fillStyle = cone;
+        ctx.fillRect(0, 0, 96, 96);
+        ctx.fillStyle = '#141618';
+        for (let row = 1; row < 96; row += 3) {
+            for (let column = 1; column < 96; column += 3) ctx.fillRect(column, row, 1.6, 1.6);
+        }
+    }) });
+    const drivers = [];
+    function speaker(parent, name, w, h, d, radius, position) {
+        const shape = new THREE.Shape();
+        const r = Math.min(w, h) * 0.17;
+        const left = -w / 2 + 0.004;
+        const right = -left;
+        const bottom = -h / 2 + 0.004;
+        const upper = -bottom;
+        shape.moveTo(left + r, bottom);
+        shape.lineTo(right - r, bottom);
+        shape.quadraticCurveTo(right, bottom, right, bottom + r);
+        shape.lineTo(right, upper - r);
+        shape.quadraticCurveTo(right, upper, right - r, upper);
+        shape.lineTo(left + r, upper);
+        shape.quadraticCurveTo(left, upper, left, upper - r);
+        shape.lineTo(left, bottom + r);
+        shape.quadraticCurveTo(left, bottom, left + r, bottom);
+        shape.closePath();
+        const housing = kit.part(parent, new THREE.ExtrudeGeometry(shape, {
+            depth: d - 0.012, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 5,
+        }), '#25262a', position);
+        housing.name = name;
+        const z = d - 0.004;
+        kit.cylinder(housing, radius + 0.005, radius + 0.005, 0.007, '#666973', { z, rx: Math.PI / 2, outline: false });
+        const driver = kit.part(housing, new THREE.CircleGeometry(radius, 32), null, { z: z + 0.005, material: grille, outline: false, cast: false });
+        drivers.push(driver);
+    }
+    for (const side of [-1, 1]) {
+        speaker(desk, 'Z906 front satellite', 0.099, 0.164, 0.093, 0.035, {
+            x: x + side * 0.45, y: top + 0.082, z: BACK + 0.32, ry: -side * 0.14, rx: -0.065,
+        });
+    }
+    speaker(desk, 'Z906 centre channel', 0.166, 0.099, 0.093, 0.035, { x, y: top + 0.05, z: BACK + 0.375 });
+    speaker(desk, 'Z906 subwoofer', 0.28, 0.292, 0.318, 0.109, { x: x + 0.88, y: 0.146, z: BACK + 0.31 });
+
+    const consoleHeight = 0.054;
+    const consoleDepth = 0.079;
+    const mountThickness = 0.003;
+    const console = kit.box(desk, 0.234, consoleHeight, consoleDepth, '#292b2f', {
+        x: x - 0.63,
+        y: underside - mountThickness - consoleHeight / 2,
+        z: frontEdge - 0.0254 - consoleDepth / 2,
+    });
+    console.name = 'Z906 control console';
+    for (const padX of [-0.075, 0.075]) {
+        kit.box(console, 0.035, mountThickness, 0.055, '#161719', {
+            x: padX, y: (consoleHeight + mountThickness) / 2, outline: false,
+        });
+    }
+    kit.cylinder(console, 0.019, 0.019, 0.01, '#141619', { x: 0.022, z: 0.043, rx: Math.PI / 2, outline: false });
+    const amber = new THREE.MeshBasicMaterial({ color: '#ffad61', toneMapped: false });
+    for (let i = 0; i < 4; i += 1) {
+        kit.box(console, 0.01, 0.0026, 0.003, null, { x: -0.058, y: -0.013 + i * 0.008, z: 0.041, material: amber, outline: false, cast: false });
+        kit.box(console, 0.008, 0.0035, 0.003, null, { x: 0.055 + i * 0.012, y: 0.004, z: 0.041, material: amber, outline: false, cast: false });
+    }
+    const remote = kit.box(desk, 0.044, 0.01, 0.091, '#24252a', { x: x - 0.51, y: top + 0.006, z: BACK + 0.665, ry: 0.21 });
+    remote.name = 'Z906 remote';
+    kit.cylinder(remote, 0.011, 0.011, 0.003, '#5a5c62', { y: 0.006, z: -0.012, outline: false });
+    for (const remoteZ of [0.008, 0.021]) {
+        kit.cylinder(remote, 0.0033, 0.0033, 0.002, '#85878e', { y: 0.006, z: remoteZ, outline: false });
+    }
+
+    return drivers;
 }
 
 function buildDesk(root, kit, terminalTexture) {
@@ -499,8 +588,9 @@ function buildDesk(root, kit, terminalTexture) {
     root.add(desk);
     const { x, width, depth, top } = DESK;
     const zc = BACK + 0.02 + depth / 2;
+    const topThickness = 0.045;
 
-    kit.box(desk, width, 0.045, depth, COLOURS.deskTop, { x, y: top - 0.0225, z: zc });
+    kit.box(desk, width, topThickness, depth, COLOURS.deskTop, { x, y: top - topThickness / 2, z: zc });
     for (const side of [-1, 1]) {
         const lx = x + side * (width / 2 - 0.14);
         kit.box(desk, 0.07, top - 0.045, 0.07, COLOURS.metal, { x: lx, y: (top - 0.045) / 2, z: zc });
@@ -570,13 +660,7 @@ function buildDesk(root, kit, terminalTexture) {
 
     const tower = buildPcTower(desk, kit, x + 1.02, top, BACK + 0.38, rgb, accent);
 
-    const speakers = [];
-    for (const side of [-1, 1]) {
-        const spx = x + side * 0.42;
-        const speaker = kit.box(desk, 0.15, 0.106, 0.12, COLOURS.plastic, { x: spx, y: top + 0.053, z: BACK + 0.37, ry: -side * 0.13 });
-        kit.cylinder(speaker, 0.035, 0.035, 0.009, '#3a4246', { y: 0.002, z: 0.063, rx: Math.PI / 2, outline: false });
-        speakers.push(speaker);
-    }
+    const speakers = buildDeskAudio(desk, kit, x, top, top - topThickness, zc + depth / 2);
 
     // Keep the lamp at the far end, clear of the monitor when the camera moves in.
     const lampX = x - 1.06;
@@ -596,16 +680,6 @@ function buildDesk(root, kit, terminalTexture) {
         standYaw: Math.PI,
         anchor: new THREE.Vector3(lampX + 0.1, top + 0.75, lampZ + 0.1),
     });
-
-    kit.cylinder(desk, 0.06, 0.05, 0.11, COLOURS.pot, { x: x + 0.68, y: top + 0.055, z: BACK + 0.65 });
-    const plantRandom = seeded(3);
-    for (let i = 0; i < 6; i += 1) {
-        const a = (i / 6) * Math.PI * 2;
-        kit.sphere(desk, 0.05, i % 2 ? COLOURS.leaf : COLOURS.leafDark, {
-            x: x + 0.68 + Math.cos(a) * 0.04, y: top + 0.17 + plantRandom() * 0.05, z: BACK + 0.65 + Math.sin(a) * 0.04,
-            sx: 0.5, sy: 1.5, sz: 0.5, rx: Math.sin(a) * 0.5, rz: -Math.cos(a) * 0.5,
-        });
-    }
 
     const glow = new THREE.PointLight(0x5fd3c7, 1.6, 2.6, 1.6);
     glow.position.set(x, SCREEN.y, sz + 0.35);
@@ -735,6 +809,65 @@ function lightSwitch(id, name, targets, light, glowMaterial, place) {
     return lamp;
 }
 
+function buildWallClock(mounts, kit) {
+    const clock = new THREE.Group();
+    clock.name = 'London wall clock';
+    clock.position.set(-0.65, 2.23, BACK + 0.024);
+    mounts.add(clock);
+    kit.cylinder(clock, 0.255, 0.255, 0.044, '#25242d', { rx: Math.PI / 2 }, 48);
+
+    const face = canvasTexture(256, 256, (ctx) => {
+        ctx.fillStyle = '#f4e9d5';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#27252c';
+        ctx.font = 'bold 23px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let minute = 0; minute < 60; minute += 1) {
+            const angle = minute * Math.PI / 30;
+            const hourMark = minute % 5 === 0;
+            ctx.save();
+            ctx.translate(128, 128);
+            ctx.rotate(angle);
+            ctx.fillRect(hourMark ? -1.5 : -0.75, -123, hourMark ? 3 : 1.5, hourMark ? 10 : 5);
+            ctx.restore();
+            if (hourMark) ctx.fillText(String(minute / 5 || 12), 128 + Math.sin(angle) * 93, 128 - Math.cos(angle) * 93);
+        }
+    });
+    kit.part(clock, new THREE.CircleGeometry(0.237, 48), null, {
+        z: 0.023, material: new THREE.MeshBasicMaterial({ map: face, toneMapped: false }), outline: false, cast: false,
+    });
+
+    const hands = [
+        [0.105, 0.017, '#25242d'],
+        [0.154, 0.011, '#25242d'],
+        [0.183, 0.004, '#b73746'],
+    ].map(([length, width, colour], index) => {
+        const pivot = new THREE.Group();
+        clock.add(pivot);
+        kit.box(pivot, width, length, 0.003, colour, { y: length / 2, z: 0.028 + index * 0.004, outline: false, cast: false });
+        return pivot;
+    });
+    kit.cylinder(clock, 0.013, 0.013, 0.005, '#25242d', { z: 0.04, rx: Math.PI / 2, outline: false, cast: false });
+
+    const londonTime = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    let previousSecond;
+    function update() {
+        const now = Date.now();
+        const currentSecond = Math.floor(now / 1000);
+        if (currentSecond === previousSecond) return;
+        previousSecond = currentSecond;
+        const [hours, minutes, seconds] = londonTime.format(now).split(':').map(Number);
+        hands[0].rotation.z = -(hours + minutes / 60) * Math.PI / 6;
+        hands[1].rotation.z = -(minutes + seconds / 60) * Math.PI / 30;
+        hands[2].rotation.z = -seconds * Math.PI / 30;
+    }
+    update();
+    return update;
+}
+
 function buildBackWallDecor(mounts, kit) {
     const neon = new THREE.Mesh(
         new THREE.PlaneGeometry(1.5, 0.42),
@@ -757,9 +890,13 @@ function buildBackWallDecor(mounts, kit) {
 }
 
 function poster(mounts, kind, x, y, z, ry, width = 0.6) {
+    const isDemonDays = kind === 'gorillaz';
+    const texture = isDemonDays ? new THREE.TextureLoader().load(demonDaysPoster) : posterTexture(kind);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const height = width * (isDemonDays ? 1000 / 674 : 1.4);
     const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(width, width * 1.4),
-        new THREE.MeshBasicMaterial({ map: posterTexture(kind), toneMapped: false }),
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }),
     );
     mesh.position.set(x, y, z);
     mesh.rotation.y = ry;
@@ -830,18 +967,7 @@ function buildMusicCorner(root, kit) {
     // The guitar itself, in its own frame: neck up +y, strings facing +z. It comes off the stand to be played
     const instrument = new THREE.Group();
     lean.add(instrument);
-    const body = [
-        kit.cylinder(instrument, 0.19, 0.19, 0.07, COLOURS.guitar, { y: 0.22, rx: Math.PI / 2, sx: 1, sz: 1.05 }, 28),
-        kit.cylinder(instrument, 0.145, 0.145, 0.07, COLOURS.guitar, { y: 0.46, rx: Math.PI / 2 }, 28),
-    ];
-    kit.cylinder(instrument, 0.05, 0.05, 0.075, '#1b1f22', { y: 0.38, rx: Math.PI / 2, outline: false }, 20);
-    kit.box(instrument, 0.13, 0.03, 0.075, '#1b1f22', { y: 0.19, outline: false });
-    const neck = kit.box(instrument, 0.055, 0.62, 0.03, COLOURS.woodDark, { y: 0.88, z: 0.01 });
-    kit.box(instrument, 0.08, 0.17, 0.03, '#1b1f22', { y: 1.26, z: 0.0 });
-    // Strings, from the bridge to the nut
-    for (let i = 0; i < 6; i += 1) {
-        kit.box(instrument, 0.0025, 0.99, 0.002, '#e2dccb', { x: (i - 2.5) * 0.0085, y: 0.68, z: 0.0385, outline: false, cast: false });
-    }
+    const targets = buildPurpleGuitar(instrument, kit);
     for (const side of [-1, 1]) {
         kit.cylinder(guitar, 0.012, 0.012, 0.42, COLOURS.metal, { x: side * 0.12, y: 0.2, z: 0.05, rz: side * 0.25, rx: 0.2 }, 8);
     }
@@ -850,7 +976,7 @@ function buildMusicCorner(root, kit) {
     const thing = {
         id: 'guitar',
         kind: 'guitar',
-        targets: [...body, neck],
+        targets,
         standPoint: new THREE.Vector3(W / 2 - 1.0, 0, gz - 0.25),
         standYaw: Math.PI / 2,
         playYaw: -Math.PI / 2,
@@ -1045,6 +1171,49 @@ function buildDoor(mounts, kit) {
     kit.sphere(mounts, 0.035, '#f2c94c', { x: dx + 0.36, y: 1.0, z: z - 0.05 });
 }
 
+function buildWallEqualizer(mounts, kit) {
+    const panel = new THREE.Group();
+    panel.name = 'neon equalizer';
+    panel.position.set(WALL_EQUALIZER.x, WALL_EQUALIZER.y, D / 2 - 0.042);
+    panel.rotation.y = Math.PI;
+    mounts.add(panel);
+
+    kit.box(panel, WALL_EQUALIZER.width, 0.8, 0.065, '#555164');
+    kit.box(panel, 1.89, 0.73, 0.016, '#181620', { z: 0.032 });
+    for (const x of [-0.9, 0.9]) {
+        for (const y of [-0.32, 0.32]) {
+            kit.cylinder(panel, 0.013, 0.013, 0.007, '#888293', { x, y, z: 0.043, rx: Math.PI / 2, outline: false }, 12);
+        }
+    }
+
+    const height = 0.5;
+    const profile = [0.24, 0.41, 0.64, 0.85, 0.68, 0.44, 0.31, 0.38, 0.57, 0.72, 0.51, 0.3, 0.18];
+    const bars = profile.map((idle, index) => {
+        const x = (index - (profile.length - 1) / 2) * 0.128;
+        const colour = new THREE.Color().setHSL(0.49 + index * 0.029, 0.92, 0.63);
+        kit.box(panel, 0.086, height, 0.008, '#302a40', { x, z: 0.043, outline: false });
+        const pivot = new THREE.Group();
+        pivot.position.set(x, -height / 2, 0.052);
+        panel.add(pivot);
+        kit.box(pivot, 0.072, height, 0.012, null, {
+            y: height / 2, material: new THREE.MeshBasicMaterial({ color: colour, toneMapped: false }), outline: false, cast: false,
+        });
+        pivot.scale.y = idle;
+        return pivot;
+    });
+
+    const halo = new THREE.PointLight('#bb67fd', 0.22, 1.2, 2);
+    halo.position.z = 0.25;
+    panel.add(halo);
+    return (beat, time) => {
+        bars.forEach((bar, index) => {
+            const response = 0.35 + 0.65 * Math.sin(time * 7 - index * 0.54) ** 2;
+            bar.scale.y = profile[index] + (1 - profile[index]) * beat * response;
+        });
+        halo.intensity = 0.22 + 0.55 * beat;
+    };
+}
+
 export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     const root = new THREE.Group();
     root.name = 'room';
@@ -1061,11 +1230,16 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     const walls = buildWalls(root, kit);
     const byName = Object.fromEntries(walls.map((wall) => [wall.name, wall]));
     const blind = buildWindow(byName.back.mounts, kit);
+    const updateClock = buildWallClock(byName.back.mounts, kit);
     buildBackWallDecor(byName.back.mounts, kit);
     poster(byName.right.mounts, 'hello', W / 2 - 0.01, 1.75, 0.15, -Math.PI / 2);
     poster(byName.right.mounts, 'code', W / 2 - 0.01, 1.75, 1.25, -Math.PI / 2);
     poster(byName.left.mounts, 'live', -W / 2 + 0.01, 1.7, 2.65, Math.PI / 2, 0.7);
     buildDoor(byName.front.mounts, kit);
+    const updateEqualizer = buildWallEqualizer(byName.front.mounts, kit);
+    const equalizerLeft = WALL_EQUALIZER.x + WALL_EQUALIZER.width / 2;
+    const posterX = (equalizerLeft + W / 2) / 2;
+    poster(byName.front.mounts, 'gorillaz', posterX, WALL_EQUALIZER.y, D / 2 - 0.025, Math.PI, 0.76);
 
     const desk = buildDesk(root, kit, terminalTexture);
     const lounge = buildLounge(root, kit);
@@ -1108,7 +1282,7 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
         for (const target of interaction.targets) target.userData.interaction = interaction.id;
     }
 
-    return { root, walls, desk, colliders, occluders, interactions, blind, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
+    return { root, walls, desk, colliders, occluders, interactions, blind, updateClock, updateEqualizer, tv: media.tv, guitar: music.guitar, bounds: BOUNDS, ink: kit.ink };
 }
 
 // Drops any wall the camera is behind (or nearly) down to a stub, raises the rest back up

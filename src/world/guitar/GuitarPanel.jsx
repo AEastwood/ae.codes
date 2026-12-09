@@ -8,7 +8,6 @@ import { readSongPackage } from './sng';
 
 const STYLE_NAMES = { notes: 'Notes', chords: 'Chords' };
 const VIEWS = [['songs', 'Songs'], ['free', 'Free play']];
-const AUTOPLAY_SEQUENCE = ['ArrowUp', 'ArrowDown', 'ArrowUp', 'ArrowDown'];
 const CARD = 'pointer-events-auto absolute left-4 top-4 w-72 rounded-2xl border border-white/10 bg-[#0d0f1a]/85 p-4 font-mono text-xs text-gray-300 shadow-lg';
 
 function Songbook({ style }) {
@@ -73,10 +72,8 @@ SongList.propTypes = {
     Free play  the nine keys and what each plays, notes or chords, and a songbook
   The keys can be tapped on a phone; on a keyboard they're 1-9.
 */
-export default function GuitarPanel({ style, lastKey = null, touch = false, listen, onPluck, onStyle, onDrum, onAutoplayConfirmed }) {
+export default function GuitarPanel({ style, lastKey = null, touch = false, listen, onPluck, onStyle, onDrum }) {
     const keysRef = useRef(null);
-    const startButtonRef = useRef(null);
-    const autoplayRequested = useRef(false);
     const [view, setView] = useState('songs');
     const [song, setSong] = useState(null);
     const [loaded, setLoaded] = useState(null);
@@ -86,26 +83,6 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
         setBest(next);
         saveGuitar({ best: next });
     };
-
-    useEffect(() => {
-        if (view !== 'songs') return;
-        let matched = 0;
-        function onKeyDown(event) {
-            const start = startButtonRef.current;
-            if ((song && (!start || start.disabled)) || event.target?.closest?.('[data-guitar-difficulty]') || event.repeat) return;
-            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                event.preventDefault();
-                event.stopPropagation();
-            }
-            matched = event.key === AUTOPLAY_SEQUENCE[matched] ? matched + 1 : Number(event.key === 'ArrowUp');
-            if (matched !== AUTOPLAY_SEQUENCE.length) return;
-            matched = 0;
-            autoplayRequested.current = true;
-            onAutoplayConfirmed();
-        }
-        window.addEventListener('keydown', onKeyDown, true);
-        return () => window.removeEventListener('keydown', onKeyDown, true);
-    }, [view, song, onAutoplayConfirmed]);
 
     // Apply the selected arrangement until the player returns to the menu or leaves the guitar.
     useEffect(() => {
@@ -159,7 +136,6 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
                         aria-selected={view === id}
                         className={`px-3 py-1 ${view === id ? 'bg-[#e4bd87] text-[#241917]' : 'text-[#e6c9a3] hover:text-white'}`}
                         onClick={() => {
-                            autoplayRequested.current = false;
                             setView(id);
                             setSong(null);
                         }}
@@ -188,15 +164,8 @@ export default function GuitarPanel({ style, lastKey = null, touch = false, list
                         cover={loaded.cover}
                         difficulties={Object.keys(loaded.charts)}
                         onDifficulty={(level) => setLoaded((current) => ({ ...current, level }))}
-                        startButtonRef={startButtonRef}
-                        requestAutoplay={() => {
-                            const requested = autoplayRequested.current;
-                            autoplayRequested.current = false;
-                            return requested;
-                        }}
                         keysRef={keysRef}
                         listen={listen}
-                        onPluck={onPluck}
                         onDrum={onDrum}
                         best={best[scoreKey] ?? 0}
                         onFinish={({ score }) => {
@@ -262,5 +231,4 @@ GuitarPanel.propTypes = {
     onPluck: PropTypes.func.isRequired,
     onStyle: PropTypes.func.isRequired,
     onDrum: PropTypes.func.isRequired,
-    onAutoplayConfirmed: PropTypes.func.isRequired,
 };

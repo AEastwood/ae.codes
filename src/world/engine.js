@@ -653,17 +653,19 @@ export async function createWorld({
         onScreenRect(projectMonitor(room.desk.screen, camera, viewportWidth, viewportHeight));
     }
 
-    // Speakers thump to Feel Good Inc. when it's on
+    // The speakers and wall lights respond to Feel Good Inc. when it's on
     let analysis = null;
     let analysisRequested = false;
-    function pulseSpeakers(desktop) {
+    function updateMusicEffects(desktop) {
         const playing = desktop?.music?.playing;
         if (playing && !analysisRequested) {
             analysisRequested = true;
             loadAnalysis().then((loaded) => { analysis = loaded; }).catch(() => { analysisRequested = false; });
         }
-        const beat = playing && analysis ? pulseAt(analysis, desktop.getPlaybackTime()).beat : 0;
+        const time = playing ? desktop.getPlaybackTime() : 0;
+        const beat = playing && analysis ? pulseAt(analysis, time).beat : 0;
         for (const speaker of room.desk.speakers) speaker.scale.setScalar(1 + beat * 0.08);
+        room.updateEqualizer(beat, time);
     }
 
     function frame() {
@@ -674,6 +676,7 @@ export async function createWorld({
         moveCamera(dt);
         updateWalls(room.walls, camera.position, dt);
         room.blind.update(dt);
+        room.updateClock();
         room.desk.updateRgb(now / 1000);
         game.update(dt, mode === 'play');
         sightLines[0].set(me.position.x, 1.6, me.position.z);
@@ -683,7 +686,7 @@ export async function createWorld({
         marker.scale.setScalar(1 + (0.9 - marker.material.opacity) * 0.6);
         const desktop = getDesktop();
         screen.update(now, desktop);
-        pulseSpeakers(desktop);
+        updateMusicEffects(desktop);
         reportScreenRect();
         updatePrompt();
         renderer.render(scene, camera);
@@ -692,7 +695,6 @@ export async function createWorld({
     onMode(mode);
 
     return {
-        blinkTwice: player.blinkTwice,
         interact: () => interact(),
         // The guitar's on-screen keys
         pluck,

@@ -9,8 +9,6 @@ export const MODEL_URL = `${import.meta.env.BASE_URL}models/adam-room.glb`;
 const OUTLINE_WIDTH = 0.011;
 // The gig mic is part of the model; off stage his hands are empty
 const HIDDEN_MATERIALS = /^mic/i;
-const CONFIRM_BLINK_LENGTH = 0.18;
-const CONFIRM_BLINK_INTERVAL = 0.28;
 // Where the guitar sits in his hands, in the model's space: the Guitar clip's hands are posed around this
 // (GUITAR_POS and GUITAR_ROT in build_character.py)
 export const GUITAR_HOLD = { position: [-0.36, 0.84, 0.11], rotation: [0, -0.24, -1.13, 'YZX'] };
@@ -60,7 +58,7 @@ export function createPlayer(asset, gradientMap) {
         grip.position.fromArray(GUITAR_HOLD.position);
         grip.rotation.fromArray(GUITAR_HOLD.rotation);
         holder.add(grip);
-        return { object: holder, grip, update() {}, blinkTwice() {}, dispose() {} };
+        return { object: holder, grip, update() {}, dispose() {} };
     }
 
     const model = asset.scene;
@@ -120,7 +118,6 @@ export function createPlayer(asset, gradientMap) {
     model.add(grip);
 
     const state = { walkWeight: 0, sitWeight: 0, blinkIn: nextBlinkDelay(), blinkAge: Infinity };
-    let confirmationAge = Infinity;
 
     /*
       sitting: 0 standing .. 1 sat down, driven by the engine as he lowers onto the sofa
@@ -144,14 +141,11 @@ export function createPlayer(asset, gradientMap) {
 
         state.blinkIn -= dt;
         state.blinkAge += dt;
-        confirmationAge += dt;
         if (state.blinkIn <= 0) {
             state.blinkAge = 0;
             state.blinkIn = nextBlinkDelay();
         }
-        const amount = confirmationAge < CONFIRM_BLINK_INTERVAL + CONFIRM_BLINK_LENGTH
-            ? blinkAmount(confirmationAge, CONFIRM_BLINK_LENGTH) + blinkAmount(confirmationAge - CONFIRM_BLINK_INTERVAL, CONFIRM_BLINK_LENGTH)
-            : blinkAmount(state.blinkAge);
+        const amount = blinkAmount(state.blinkAge);
         for (const [mesh, index] of blinks) mesh.morphTargetInfluences[index] = amount;
     }
 
@@ -159,11 +153,6 @@ export function createPlayer(asset, gradientMap) {
         object: holder,
         grip,
         update,
-        blinkTwice() {
-            confirmationAge = 0;
-            state.blinkAge = Infinity;
-            state.blinkIn = nextBlinkDelay();
-        },
         dispose() {
             mixer.stopAllAction();
             mixer.uncacheRoot(model);

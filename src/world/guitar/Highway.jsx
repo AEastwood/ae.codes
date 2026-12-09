@@ -22,10 +22,9 @@ const DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Expert'];
   One play of a chart: notes falling onto the keys row (keysRef), driven by the recording,
   and the score. When it's over, the results, with the best score passed back through onFinish.
 */
-export default function Highway({ chart, cover, difficulties, onDifficulty, startButtonRef, requestAutoplay, keysRef, listen, onPluck, onDrum, onFinish, onBack, best = 0 }) {
+export default function Highway({ chart, cover, difficulties, onDifficulty, keysRef, listen, onDrum, onFinish, onBack, best = 0 }) {
     const canvasRef = useRef(null);
     const audioRef = useRef(null);
-    const autoplay = useRef(false);
     const [run, setRun] = useState(null);
     const [hud, setHud] = useState({ score: 0, streak: 0, multiplier: 1, crowd: 0.6, last: null, beat: -COUNT_IN, progress: 0 });
     const [result, setResult] = useState(null);
@@ -34,7 +33,6 @@ export default function Highway({ chart, cover, difficulties, onDifficulty, star
 
     async function start() {
         const audio = audioRef.current;
-        autoplay.current = requestAutoplay() || (status === 'error' && autoplay.current);
         setStatus('loading');
         setRun(createRun(chart));
         setHud({ score: 0, streak: 0, multiplier: 1, crowd: 0.6, last: null, beat: -COUNT_IN, progress: 0 });
@@ -56,7 +54,7 @@ export default function Highway({ chart, cover, difficulties, onDifficulty, star
 
     useEffect(() => listen((key) => {
         const audio = audioRef.current;
-        if (status === 'playing' && !autoplay.current && audio && !audio.paused && !audio.ended && audio.readyState >= 3) {
+        if (status === 'playing' && audio && !audio.paused && !audio.ended && audio.readyState >= 3) {
             run.press(key, audio.currentTime + offset);
         }
     }), [listen, offset, run, status]);
@@ -70,7 +68,6 @@ export default function Highway({ chart, cover, difficulties, onDifficulty, star
         const tick = () => {
             const time = audio.currentTime + offset;
             const chartTime = audio.ended ? Math.max(time, run.end) : time;
-            if (autoplay.current) run.autoplayTo(chartTime, onPluck);
             run.update(chartTime);
 
             const beat = Math.max(-COUNT_IN, Math.floor(time * chart.bpm / 60) - COUNT_IN);
@@ -95,10 +92,10 @@ export default function Highway({ chart, cover, difficulties, onDifficulty, star
                     counts: { ...run.state.counts },
                     wrongPresses: run.state.wrongPresses,
                     bestStreak: run.state.bestStreak,
-                    newBest: !autoplay.current && score > best,
+                    newBest: score > best,
                 };
                 setResult(summary);
-                if (!autoplay.current) onFinish(summary);
+                onFinish(summary);
                 return;
             }
             frame = requestAnimationFrame(tick);
@@ -147,7 +144,7 @@ export default function Highway({ chart, cover, difficulties, onDifficulty, star
                     <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:gap-5">
                         <p className="font-serif text-2xl leading-tight font-black [overflow-wrap:anywhere] sm:text-4xl">{chart.name}</p>
                         {difficulties.length > 1 ? (
-                            <fieldset data-guitar-difficulty disabled={status === 'loading'} className="w-full min-w-0" onKeyDown={(event) => {
+                            <fieldset disabled={status === 'loading'} className="w-full min-w-0" onKeyDown={(event) => {
                                 if (event.key.startsWith('Arrow')) event.stopPropagation();
                             }}>
                                 <legend className="mb-1.5 font-mono text-xs font-bold uppercase tracking-widest">Difficulty</legend>
@@ -171,7 +168,6 @@ export default function Highway({ chart, cover, difficulties, onDifficulty, star
                         {status === 'error' && <p role="alert">The recording couldn’t play.</p>}
                         <div className="flex flex-wrap items-center gap-2">
                             <button
-                                ref={startButtonRef}
                                 type="button"
                                 disabled={status === 'loading'}
                                 className="min-h-11 bg-[#562725] px-4 py-2 font-bold text-[#ffe6bb] hover:bg-[#743b30] sm:px-6 sm:text-lg"
@@ -248,11 +244,8 @@ Highway.propTypes = {
     cover: PropTypes.string,
     difficulties: PropTypes.arrayOf(PropTypes.string).isRequired,
     onDifficulty: PropTypes.func.isRequired,
-    startButtonRef: PropTypes.shape({ current: PropTypes.instanceOf(globalThis.HTMLElement ?? Object) }).isRequired,
-    requestAutoplay: PropTypes.func.isRequired,
     keysRef: PropTypes.shape({ current: PropTypes.instanceOf(globalThis.HTMLElement ?? Object) }).isRequired,
     listen: PropTypes.func.isRequired,
-    onPluck: PropTypes.func.isRequired,
     onDrum: PropTypes.func.isRequired,
     onFinish: PropTypes.func.isRequired,
     onBack: PropTypes.func.isRequired,

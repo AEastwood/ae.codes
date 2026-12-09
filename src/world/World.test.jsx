@@ -12,7 +12,7 @@ vi.mock('./webgl', () => ({ hasWebGL: () => webgl.available }));
 vi.mock('./engine', () => ({
     createWorld: vi.fn(async (options) => {
         engine.options = options;
-        engine.instance = { interact: vi.fn(), leave: vi.fn(), dispose: vi.fn(), setGuitarStyle: vi.fn(), drum: vi.fn(), pluck: vi.fn(), blinkTwice: vi.fn() };
+        engine.instance = { interact: vi.fn(), leave: vi.fn(), dispose: vi.fn(), setGuitarStyle: vi.fn(), drum: vi.fn(), pluck: vi.fn() };
         options.onMode('explore');
         return engine.instance;
     }),
@@ -122,7 +122,7 @@ describe('World', () => {
         expect(screen.getByRole('button', { name: 'Pause music' })).toBeInTheDocument();
     });
 
-    it.each(['manual', 'autoplay'])('plays the selected guitar chart in %s mode', async (mode) => {
+    it('requires manual input after the former shortcut', async () => {
         const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
         const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
         const animation = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
@@ -157,27 +157,13 @@ describe('World', () => {
                 currentTime: { value: 4.005 },
             });
             animation.mockClear();
-            if (mode === 'autoplay') {
-                for (const key of ['ArrowUp', 'ArrowDown', 'ArrowUp']) fireEvent.keyDown(window, { key });
-                expect(play).not.toHaveBeenCalled();
-                expect(engine.instance.blinkTwice).not.toHaveBeenCalled();
-                await act(async () => fireEvent.keyDown(window, { key: 'ArrowDown' }));
-                expect(play).not.toHaveBeenCalled();
-                expect(engine.instance.blinkTwice).toHaveBeenCalledOnce();
-                await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start song' })));
-                expect(play).toHaveBeenCalledOnce();
-                act(() => animation.mock.calls[0][0](0));
-                expect(screen.getByText('Perfect!')).toBeInTheDocument();
-                expect(engine.instance.pluck.mock.calls).toEqual([[2], [3], [5]]);
-                expect(screen.queryByText(/autoplay/i)).toBeNull();
-                ended = true;
-                act(() => animation.mock.lastCall[0](0));
-                expect(screen.getByText(/100% · 1049 perfect · 0 good · 0 missed/)).toBeInTheDocument();
-                expect(screen.queryByText('New best!')).toBeNull();
-                return;
-            }
+            for (const key of ['ArrowUp', 'ArrowDown', 'ArrowUp', 'ArrowDown']) fireEvent.keyDown(window, { key });
+            expect(play).not.toHaveBeenCalled();
             await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start song' })));
             expect(play).toHaveBeenCalledOnce();
+            act(() => animation.mock.calls[0][0](0));
+            expect(engine.instance.pluck).not.toHaveBeenCalled();
+            expect(screen.queryByText('Perfect!')).toBeNull();
             act(() => {
                 for (const key of [2, 3]) engine.options.onGuitar({ style: 'notes', key, time: -100 });
             });

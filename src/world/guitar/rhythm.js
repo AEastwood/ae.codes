@@ -144,21 +144,6 @@ export function createRun(chart) {
         },
         // Moves the run on to `time`: notes gone past the line unplayed are missed
         update: advance,
-        autoplayTo(time, pluck) {
-            while (nextGroup < orderedGroups.length) {
-                const group = orderedGroups[nextGroup];
-                const { time: due, key } = group[0];
-                if (due > time) break;
-                if (!group[0].result) {
-                    for (const note of group) {
-                        note.pressed = 'perfect';
-                        if (time - due <= WINDOWS.good) pluck(note.key);
-                    }
-                    settle(group, false, key, due);
-                }
-                nextGroup += 1;
-            }
-        },
         end,
         // Share of the notes played, 0..1
         accuracy: () => (notes.length ? (state.counts.perfect + state.counts.good) / notes.length : 0),

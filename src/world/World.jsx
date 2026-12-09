@@ -55,7 +55,6 @@ export default function World() {
         return () => guitarListeners.current.delete(listener);
     }, []);
     const pluck = useCallback((key) => engineRef.current?.pluck(key), []);
-    const blinkTwice = useCallback(() => engineRef.current?.blinkTwice(), []);
     const setGuitarStyle = useCallback((style, chartSounds) => engineRef.current?.setGuitarStyle(style, chartSounds), []);
     const drum = useCallback((kind) => engineRef.current?.drum(kind), []);
 
@@ -225,7 +224,6 @@ export default function World() {
                     touch={touch}
                     listen={listenToGuitar}
                     onPluck={pluck}
-                    onAutoplayConfirmed={blinkTwice}
                     onStyle={setGuitarStyle}
                     onDrum={drum}
                 />
