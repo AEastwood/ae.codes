@@ -8,5 +8,5 @@
     "lib": ["ES2022", "DOM"],
     "types": []
   },
-  "include": ["src/world/GhostTypes.ts", "src/world/hollowFrequency.ts"]
+  "include": ["src/world/GhostTypes.ts", "src/world/hollowFrequency.ts", "src/world/skidlineRules.ts"]
 }

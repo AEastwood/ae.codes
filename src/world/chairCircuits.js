@@ -1,3 +1,5 @@
+import EXTRA_CIRCUITS from './skidlineTracks.json';
+
 export const CIRCUITS = [
     {
         name: 'The Night Shift', description: 'Stadium sweepers and an infield chicane',
@@ -33,7 +35,18 @@ export const CIRCUITS = [
         ],
         scale: 1.28, ramps: [0.066, 0.34, 0.61, 0.82], narrows: [[0.23, 0.35, 0.73], [0.75, 0.88, 0.68]],
     },
+    ...EXTRA_CIRCUITS,
 ];
+
+export const CHAIR_CUPS = [
+    { name: 'First Shift Cup', circuits: [0, 1, 3, 4] },
+    { name: 'Overtime Cup', circuits: [2, 6, 7, 5] },
+];
+
+export function inTrackZone(circuit, zone, progress) {
+    const fraction = ((progress % 1) + 1) % 1;
+    return circuit[zone]?.some(([start, end]) => fraction >= start && fraction <= end) ?? false;
+}
 
 export const RACE_LAPS = 3;
 export const RACE_INTRO_SECONDS = 3;

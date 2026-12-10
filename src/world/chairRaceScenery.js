@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { raceWidthAt } from './chairCircuits';
+import { inTrackZone, raceWidthAt } from './chairCircuits';
+import { batchChairParts } from './chairRaceBatch';
 
 export function buildRaceScenery(scene, circuit, index, curve, length, trackPose, floorY, room) {
     const cube = new THREE.BoxGeometry(1, 1, 1);
@@ -27,6 +28,7 @@ export function buildRaceScenery(scene, circuit, index, curve, length, trackPose
     }
     const signGeometry = new THREE.PlaneGeometry(1, 1);
     const borrowed = [];
+    const pieces = [];
     const exhibitNames = [
         ['vinyl player', 'Beolab 90 speaker', 'neon equalizer'],
         ['record collection crate', 'Z906 control console'],
@@ -38,6 +40,7 @@ export function buildRaceScenery(scene, circuit, index, curve, length, trackPose
         mesh.position.set(x, y, z);
         mesh.scale.set(w, h, d);
         parent.add(mesh);
+        pieces.push(mesh);
         return mesh;
     }
     function sign(parent, text, x, y, z, width, height) {
@@ -159,6 +162,7 @@ export function buildRaceScenery(scene, circuit, index, curve, length, trackPose
     for (let n = 0; n < railCount; n += 1) {
         const side = n % 2 === 0 ? 1 : -1;
         const fraction = (n + 0.35) / railCount;
+        if (inTrackZone(circuit, 'drop', fraction)) continue;
         const distance = fraction * length;
         const width = raceWidthAt(circuit, fraction);
         const rail = new THREE.Group();
@@ -192,7 +196,7 @@ export function buildRaceScenery(scene, circuit, index, curve, length, trackPose
         staging.rotation.y += side * 0.54;
         scene.add(staging);
 
-        if (room && n % 4 !== 1) {
+        if (room && n % 12 === 0) {
             const source = room.getObjectByName(exhibitNames[n % exhibitNames.length]);
             if (source) {
                 const exhibit = source.clone();
@@ -251,6 +255,7 @@ export function buildRaceScenery(scene, circuit, index, curve, length, trackPose
         }
         keepRoadClear(staging);
     }
+    batchChairParts(scene, pieces);
     return () => {
         for (const exhibit of borrowed) exhibit.removeFromParent();
         signGeometry.dispose();

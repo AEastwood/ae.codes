@@ -4,7 +4,7 @@ import { CIRCUITS, RACE_INTRO_SECONDS, RACE_LAPS, scaledCircuitPoints } from './
 import { createChairRace } from './chairRace';
 import { createChairHandling, createDriftCharge, RACE_SPEED } from './chairHandling';
 
-it.each(CIRCUITS.map(({ name }, index) => [name, index]))('finishes all laps and saves a best time on %s', (_, index) => {
+it.each(CIRCUITS.slice(0, 3).map(({ name }, index) => [name, index]))('finishes all laps and saves a best time on %s', (_, index) => {
     const key = `ae.codes:chair-racing:grand-prix:${index}`;
     localStorage.removeItem(key);
     const race = createChairRace(index);

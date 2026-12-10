@@ -224,10 +224,11 @@ export default function World() {
             )}
             {mode === 'chairrace' && (
                 <ChairRacePanel race={race} touch={touch}
-                    startRace={(circuit) => engineRef.current?.startRace(circuit)}
+                    startRace={(circuit, options) => engineRef.current?.startRace(circuit, options)}
                     chooseCircuit={() => engineRef.current?.showRaceCircuits()}
                     leave={() => engineRef.current?.leaveRace()}
-                    input={(action, down) => engineRef.current?.raceInput(action, down)} />
+                    input={(action, down) => engineRef.current?.raceInput(action, down)}
+                    setVolume={(level) => engineRef.current?.raceVolume(level)} />
             )}
 
             <h1 className="sr-only">Adam Eastwood</h1>

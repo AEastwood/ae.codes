@@ -64,7 +64,7 @@ const RACE_KEYS = {
     KeyW: 'accelerate', ArrowUp: 'accelerate', KeyS: 'brake', ArrowDown: 'brake',
     KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
     Space: 'drift', KeyE: 'item',
-    KeyR: 'recover',
+    KeyR: 'recover', KeyQ: 'rear', KeyF: 'trick', KeyX: 'overdrive', KeyP: 'pause', F1: 'debug',
 };
 
 /*
@@ -794,7 +794,11 @@ export async function createWorld({
         }
         if (mode === 'chairrace') {
             if (event.code === 'Escape') leaveRace();
-            else if (RACE_KEYS[event.code]) race?.input(RACE_KEYS[event.code], true);
+            else if (RACE_KEYS[event.code]) {
+                if (event.target?.closest?.('select, input')) return;
+                event.preventDefault();
+                race?.input(RACE_KEYS[event.code], true);
+            }
             else return;
             event.preventDefault();
             return;
@@ -1070,12 +1074,13 @@ export async function createWorld({
         return true;
     }
 
-    function startRace(circuit) {
+    function startRace(circuit, options) {
         if (mode !== 'chairrace' || !CIRCUITS[circuit]) return;
         race?.dispose();
         race = createChairRace(circuit, {
             avatar: player.object, chair: room.chair.object, sleeve: carriedRecord?.sleeve, room: room.root,
-        });
+        }, options);
+        race.enableAudio();
         race.step(0);
         nextRaceReport = 0;
         onRace(race.snapshot());
@@ -1465,6 +1470,7 @@ export async function createWorld({
         investigationControl(action, ...args) { investigation?.[action]?.(...args); },
         enterRace, startRace, showRaceCircuits, leaveRace,
         raceInput: (action, down) => race?.input(action, down),
+        raceVolume: (level) => race?.volume(level),
         backXbox,
         toggleAudioZones,
         // The guitar's on-screen keys

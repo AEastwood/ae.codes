@@ -54,7 +54,7 @@ export function createDriftCharge() {
     };
 }
 
-export function createChairHandling(curve, length, widthAt, startDistance, startLane) {
+export function createChairHandling(curve, length, widthAt, startDistance, startLane, tuning = {}) {
     const count = Math.max(320, Math.ceil(length / 1.7));
     const spacing = length / count;
     const points = curve.getSpacedPoints(count);
@@ -79,24 +79,24 @@ export function createChairHandling(curve, length, widthAt, startDistance, start
 
     place(startDistance, startLane);
 
-    function step(dt, { steer, throttle, brake, drifting, boost, slow, glide = false }) {
+    function step(dt, { steer, throttle, brake, drifting, boost, slow, glide = false, surfaceGrip = 1, wind = 0 }) {
         const magnitude = velocity.length();
         const airborne = state.lift > 0;
         state.gliding = airborne && glide && state.speed > 7;
         const offTrack = !airborne && Math.abs(state.lane) > widthAt(state.distance) - 0.4;
-        const topSpeed = offTrack ? 10 : slow ? SLOWED_SPEED : boost ? BOOST_SPEED : RACE_SPEED;
+        const topSpeed = (offTrack ? RACE_SPEED * 0.55 : slow ? SLOWED_SPEED : boost ? BOOST_SPEED : RACE_SPEED) * (tuning.pace ?? 1);
         const targetSpeed = airborne ? (throttle ? Math.max(topSpeed, state.speed) : state.speed * 0.96)
             : brake ? (state.speed > 0.2 ? 0 : -5.5) : throttle || boost ? topSpeed : 0;
-        const speedChange = brake ? (state.speed > 0.2 ? 32 : 7) : targetSpeed > state.speed ? 14 : offTrack ? 18 : 7;
+        const speedChange = brake ? (state.speed > 0.2 ? 32 : 7) : targetSpeed > state.speed ? 14 * (tuning.launch ?? 1) : offTrack ? 18 : 7;
         state.speed += clamp(targetSpeed - state.speed, -speedChange * dt, speedChange * dt);
         const steerSpeed = clamp(state.speed / 3, -0.75, 1) * (airborne ? state.gliding ? 1.36 : 0.84
             : drifting ? 2.05 : THREE.MathUtils.lerp(1.7, 1.12, Math.min(1, Math.abs(state.speed) / 36)));
         state.heading = wrap(state.heading + steer * steerSpeed * dt);
         const grip = airborne ? state.gliding ? 4.9 : 2.1 : brake ? 12 : drifting ? 2.6 : offTrack ? 4.5 : 7.5;
-        const response = 1 - Math.exp(-dt * grip);
+        const response = 1 - Math.exp(-dt * grip * (tuning.grip ?? 1) * surfaceGrip);
         velocity.x += (Math.sin(state.heading) * state.speed - velocity.x) * response;
         velocity.y += (Math.cos(state.heading) * state.speed - velocity.y) * response;
-        state.position.x += velocity.x * dt;
+        state.position.x += (velocity.x + wind) * dt;
         state.position.z += velocity.y * dt;
 
         let closest = Infinity;
@@ -161,14 +161,20 @@ export function createChairHandling(curve, length, widthAt, startDistance, start
             verticalSpeed = clamp(state.speed * 0.21, 2.8, 5.6);
             return true;
         },
-        recover() {
-            place(state.distance, 0);
+        recover(distance = state.distance) {
+            place(distance, 0);
+            state.distance = distance;
             velocity.set(0, 0);
             state.speed = 0;
             state.lift = 0;
             state.gliding = false;
             verticalSpeed = 0;
             wrongWay = false;
+        },
+        hop() {
+            if (state.lift > 0 || state.speed < 3) return;
+            state.lift = 0.035;
+            verticalSpeed = 1.35;
         },
     };
 }

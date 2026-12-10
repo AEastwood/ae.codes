@@ -21,12 +21,14 @@ export function attachRaceModels(racers, { avatar, chair, sleeve }) {
     }
 
     for (const [index, racer] of racers.entries()) {
-        const seat = borrow(racer.model, chair);
-        const swivel = seat.getObjectByName('chair swivel');
+        const character = racer.character ?? index;
+        if (character >= 3) continue;
+        const seat = racer.customChair ? null : borrow(racer.model, chair);
+        const swivel = seat?.getObjectByName('chair swivel');
         // Cloning a half-turn can represent it as flips around X and Z.
         // Reset the whole swivel so the seat and rider both face local +Z.
         if (swivel) swivel.quaternion.identity();
-        if (index === 0) {
+        if (character === 0) {
             const rider = borrow(racer.model, avatar, true);
             if (sleeve) {
                 // SkeletonUtils preserves child order, including objects attached to the holder.
@@ -34,7 +36,7 @@ export function attachRaceModels(racers, { avatar, chair, sleeve }) {
             }
             continue;
         }
-        const file = index === 1 ? ghost : alien;
+        const file = character === 1 ? ghost : alien;
         new GLTFLoader().load(`${import.meta.env.BASE_URL}models/${file}.glb`, ({ scene }) => {
             if (disposed) {
                 disposeObject(scene);

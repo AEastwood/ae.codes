@@ -28,6 +28,25 @@ Submit your identification at the van terminal. You can also swap your three too
 
 To add an entity, add a profile and a unique evidence triple in [GhostTypes.ts](src/world/GhostTypes.ts). Threshold, speed, and eligibility hooks receive the current hunt context. Activity-specific scene behaviours live in `investigation.js`. Run `npm run typecheck` and `npm run test:run` after changing the profile table.
 
+## Skidline Rally
+
+Sit in the office chair, drive onto the circular rug, and press **Space** to open the trapdoor. Choose a single race, a four-race Grand Prix cup, or a time trial. Choose a rider, chair, caster set, and class. The best time trial for each course and class saves a replay ghost locally.
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Accelerate / brake | W / S | RT / LT |
+| Steer | A / D | Left stick or D-pad |
+| Hop, drift, or glide | Space | RB |
+| Use the item | E | LB |
+| Launch trick | F | Right stick click |
+| Overdrive | X | Y / Triangle |
+| Rear view / pause | Q / P | View / Menu |
+| Recover | R | Left stick click |
+
+Press and hold accelerate as the countdown reaches **2** for a launch boost. Match the direction of a corner during a drift, then release to spend the charge. The gold scrap pickups refill Overdrive.
+
+Add a course in [skidlineTracks.json](src/world/skidlineTracks.json). Each course defines the closed spline as `[x, y, z]` control points, one road half-width, and a horizontal scale. Ramp positions and the `narrows`, `ice`, `rough`, `wind`, and `drop` intervals are fractions of lap distance. Use `theme` to choose the scenery set and add the course index to a cup in `chairCircuits.js`. Run `npm run test:run -- src/world/skidline.test.js` to check the course.
+
 ## License
 
 This project is licensed under the MIT License - see below for details:
