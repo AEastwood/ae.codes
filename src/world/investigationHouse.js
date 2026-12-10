@@ -413,8 +413,18 @@ export function buildInvestigationHouse({ map, random = () => 0.5 } = {}) {
         box(root, '#61423f', 0, base + 0.016, z, 1.15, 0.024, 2.75);
         for (const side of [-1, 1]) {
             box(root, '#b09970', side * 0.50, base + 0.029, z, 0.026, 0.006, 2.66);
-            box(root, '#41312a', side * 1.12, base + 1.62, z + 1.2, 0.06, 0.5, 0.66);
-            box(root, '#777367', side * 1.079, base + 1.62, z + 1.2, 0.026, 0.39, 0.55);
+            const pictureZ = z + 2.3;
+            const halfFrame = 0.33;
+            const wallX = side * HALL;
+            const hasWall = house.colliders.some((wall) => wall.minX <= wallX && wall.maxX >= wallX
+                && wall.maxX - wall.minX < 0.2
+                && wall.minZ <= pictureZ - halfFrame - 0.10 && wall.maxZ >= pictureZ + halfFrame + 0.10);
+            const nearDoor = house.doors.some((door) => door.x === wallX
+                && Math.abs(door.z - pictureZ) < DOOR_WIDTH / 2 + halfFrame + 0.10);
+            if (!hasWall || nearDoor) continue;
+            const pictureY = elevation(pictureZ) + 1.62;
+            box(root, '#41312a', side * (HALL - 0.09), pictureY, pictureZ, 0.06, 0.5, 0.66);
+            box(root, '#777367', side * (HALL - 0.129), pictureY, pictureZ, 0.026, 0.39, 0.55);
         }
     }
     for (const [id, , side, end, offset] of rooms) {
@@ -444,19 +454,87 @@ export function buildInvestigationHouse({ map, random = () => 0.5 } = {}) {
         get label() { return powered ? 'Switch breaker off' : 'Restore breaker power'; }, act() { setPower(!powered); } });
     const exit = { id: 'exit', kind: 'exit', label: 'Open van terminal', x: 0, z: 10.86 };
     box(root, '#333935', 0, -0.07, 8.86, 12.2, 0.14, 5.57);
-    box(root, '#494d50', 0, 2.25, 10.16, 2.6, 0.12, 2.86);
-    box(root, '#43484a', 0, 1.1, 11.57, 2.63, 2.23, 0.1);
-    for (const side of [-1, 1]) wall('#444a4b', side * 1.28, 10.17, 0.11, 2.9, 2.24);
-    box(root, material('#467f77', true), 0, 1.45, 11.49, 0.75, 0.42, 0.06);
+    const van = new THREE.Group();
+    van.name = 'Investigation van';
+    root.add(van);
+    const paint = new THREE.MeshStandardMaterial({ color: '#d0d4ca', metalness: 0.38, roughness: 0.48 });
+    const glass = new THREE.MeshStandardMaterial({ color: '#303c48', metalness: 0.38, roughness: 0.23 });
+    box(van, paint, 0, 2.25, 10.2, 2.63, 0.12, 3.0);
+    box(van, '#252a2d', 0, 0.035, 10.2, 2.63, 0.073, 2.99);
+    box(van, '#43484a', 0, 1.1, 11.57, 2.63, 2.23, 0.1);
+    box(van, paint, 0, 0.93, 12.46, 2.58, 1.84, 1.85);
+    box(van, paint, 0, 0.61, 13.55, 2.54, 1.20, 0.65);
+    box(van, glass, 0, 1.52, 13.36, 2.05, 0.64, 0.07).rotation.x = 0.31;
+    box(van, '#22292e', 0, 0.45, 13.88, 2.61, 0.19, 0.16);
+    box(van, '#324044', 0, 0.72, 13.89, 1.25, 0.28, 0.05);
+    for (let slat = 0; slat < 4; slat += 1) box(van, '#737c79', 0, 0.64 + slat * 0.055, 13.925, 1.14, 0.015, 0.016);
+    for (const side of [-1, 1]) {
+        box(van, paint, side * 1.28, 1.12, 10.17, 0.11, 2.24, 2.90);
+        house.colliders.push({ minX: side * 1.28 - 0.055, maxX: side * 1.28 + 0.055, minZ: 8.72, maxZ: 11.62 });
+        box(van, '#304743', side * 1.341, 1.0, 10.18, 0.019, 0.30, 2.91);
+        box(van, glass, side * 1.296, 1.52, 12.37, 0.038, 0.52, 1.01);
+        box(van, '#232a2d', side * 1.328, 1.12, 12.38, 0.041, 0.04, 0.22);
+        box(van, '#353a39', side * 1.47, 1.51, 13.01, 0.23, 0.15, 0.12);
+        box(van, material('#dcebd5', true), side * 0.97, 0.83, 13.9, 0.35, 0.16, 0.045);
+        for (const z of [9.44, 12.96]) {
+            cylinder(van, '#191c1f', side * 1.30, 0.38, z, 0.74, 0.27, 0.74).rotation.z = Math.PI / 2;
+            cylinder(van, '#697674', side * 1.447, 0.38, z, 0.39, 0.035, 0.39).rotation.z = Math.PI / 2;
+        }
+        const rearDoor = new THREE.Group();
+        rearDoor.position.set(side * 1.27, 0, 8.72);
+        rearDoor.rotation.y = -side * 1.69;
+        van.add(rearDoor);
+        box(rearDoor, paint, -side * 0.63, 1.13, 0, 1.25, 2.24, 0.10);
+        box(rearDoor, glass, -side * 0.63, 1.66, 0.058, 0.90, 0.48, 0.025);
+        box(rearDoor, material('#993e40', true), -side * 0.12, 0.58, 0.064, 0.12, 0.34, 0.038);
+    }
+    box(van, '#22292e', 0, 0.085, 8.55, 2.30, 0.16, 0.36);
+    box(van, '#293334', 0, 0.78, 11.29, 1.60, 0.12, 0.53);
+    box(van, '#1b2226', 0, 1.45, 11.48, 0.87, 0.53, 0.09);
+    box(van, material('#467f77', true), 0, 1.45, 11.425, 0.75, 0.42, 0.022);
+    box(van, '#232e30', -1.20, 1.23, 10.13, 0.05, 1.36, 2.33);
+    for (let rack = 0; rack < 3; rack += 1) {
+        box(van, '#3d4948', -1.06, 0.73 + rack * 0.43, 10.13, 0.30, 0.042, 2.32);
+        box(van, '#83938b', -0.904, 0.747 + rack * 0.43, 10.13, 0.027, 0.065, 2.32);
+    }
     const vanLight = new THREE.PointLight('#b7ecd8', 4, 5);
     vanLight.position.set(0, 1.98, 10.47);
     root.add(vanLight);
     const barrier = { minX: -0.69, maxX: 0.69, minZ: 6.02, maxZ: 6.22 };
-    const front = box(root, '#514535', 0, 1.08, 6.11, 1.29, 2.15, 0.10);
-    front.visible = false;
-    house.interactions.push(exit);
+    const hinge = new THREE.Group();
+    hinge.userData.movingDoor = true;
+    hinge.name = 'Front door';
+    hinge.position.set(-0.59, 0, 6.11);
+    root.add(hinge);
+    box(hinge, '#615143', 0.59, 1.075, 0, 1.18, 2.15, 0.068);
+    for (const side of [-1, 1]) {
+        for (const y of [0.52, 1.49]) box(hinge, '#493b31', 0.59, y, side * 0.039, 0.87, 0.76, 0.019);
+        bulb(hinge, '#b28e58', 1.04, 0.99, side * 0.068, 0.043);
+        box(root, '#8a7866', side * 0.628, 1.10, 6.11, 0.085, 2.20, 0.23);
+    }
+    box(root, '#8a7866', 0, 2.16, 6.11, 1.32, 0.085, 0.23);
+    let locked = false, opening = 0, target = 0;
+    const frontDoor = { id: 'front-door', kind: 'door', x: 0, z: 6.11,
+        get locked() { return locked; },
+        get label() { return locked ? 'Front door locked' : target >= 0.5 ? 'Close front door' : 'Open front door'; },
+        act() { if (!locked) target = target >= 0.5 ? 0 : 1; },
+        drag(delta) { if (!locked) target = THREE.MathUtils.clamp(target + delta, 0, 1); },
+        update(dt) {
+            opening = THREE.MathUtils.lerp(opening, target, 1 - Math.exp(-dt * 10));
+            if (Math.abs(opening - target) < 0.002) opening = target;
+            const angle = opening * Math.PI / 2;
+            hinge.rotation.y = angle;
+            Object.assign(barrier, {
+                minX: hinge.position.x - 0.045, maxX: hinge.position.x + 1.18 * Math.cos(angle) + 0.045,
+                minZ: hinge.position.z - 1.18 * Math.sin(angle) - 0.045, maxZ: hinge.position.z + 0.045,
+            });
+        },
+    };
+    house.colliders.push(barrier);
+    frontDoor.update(0);
+    house.interactions.push(exit, frontDoor);
     updateRoomLights();
-    const dynamic = new Set([front, ...house.rooms.flatMap((room) => [room.bulb, room.switchLamp])]);
+    const dynamic = new Set(house.rooms.flatMap((room) => [room.bulb, room.switchLamp]));
     for (const door of root.children.filter((item) => item.userData.movingDoor)) {
         door.traverse((item) => dynamic.add(item));
     }
@@ -486,13 +564,20 @@ export function buildInvestigationHouse({ map, random = () => 0.5 } = {}) {
         setShadowRange(x, z) {
             for (const door of house.doors) door.setShadow(Math.hypot(door.x - x, door.z - z) < 4);
         },
-        lockEntrance(locked) {
-            if (front.visible === locked) return;
-            front.visible = locked;
-            if (locked) house.colliders.push(barrier);
-            else house.colliders.splice(house.colliders.indexOf(barrier), 1);
+        frontDoor,
+        lockEntrance(next) {
+            if (locked === next) return;
+            locked = next;
+            if (locked) {
+                opening = 0;
+                target = 0;
+                frontDoor.update(0);
+            }
         },
         get powered() { return powered; },
-        update(dt) { house.doors.forEach((door) => door.update(dt)); },
+        update(dt) {
+            frontDoor.update(dt);
+            house.doors.forEach((door) => door.update(dt));
+        },
     };
 }

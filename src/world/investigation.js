@@ -256,7 +256,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
     camera.add(breath);
     for (let i = 0; i < 7; i += 1) mesh(breath, new THREE.SphereGeometry(0.018, 7, 5), breathMaterial);
     breath.visible = false;
-    const placed = new Map();
+    const gearById = new Map();
     const held = new Set();
     const position = new THREE.Vector2();
     const motion = new THREE.Vector2();
@@ -269,7 +269,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
     let exhausted = false;
     let hidden = false;
     let flashlight = true;
-    let tool = INVESTIGATION_TOOLS[0].id;
+    let tool = null;
     let clock = 0;
     let lastReport = 0;
     let previousPhase = '';
@@ -289,7 +289,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
     let equipPulse = 0;
     let actionSource = null;
     let report;
-    let inventory = INVESTIGATION_TOOLS.slice(0, 3).map(({ id }) => id);
+    let inventory = [null, null, null];
     let map, seed, weather;
     let selecting = false;
     let terminal = false;
@@ -323,20 +323,27 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
 
     const equipmentNoise = () => actionSource?.until > clock;
 
-    function start({ mapId, difficulty, seed: textSeed, loadout } = {}) {
+    function start({ mapId, difficulty, seed: textSeed } = {}) {
         if (contract) return;
         selecting = false;
         map = CONTRACT_MAPS.find((entry) => entry.id === mapId) ?? CONTRACT_MAPS[0];
         seed = String(textSeed ?? '').trim() || String(Date.now() >>> 0);
-        if (Array.isArray(loadout)) {
-            inventory = [...new Set([...loadout, ...INVESTIGATION_TOOLS.map(({ id }) => id)])]
-                .filter((id) => INVESTIGATION_TOOLS.some((item) => item.id === id)).slice(0, 3);
-        }
-        [tool] = inventory;
         weather = WEATHER[Math.floor(mulberry32(seedFrom(seed + ':weather'))() * WEATHER.length)];
         scene.fog.density = weather === 'Fog' ? 0.07 : weather === 'Snow' ? 0.042 : 0.029;
         house = buildInvestigationHouse({ map, random: mulberry32(seedFrom(seed + ':' + map.id + ':props')) });
         scene.add(house.root);
+        INVESTIGATION_TOOLS.forEach((item, index) => {
+            const { id } = item;
+            const model = handheld.find((entry) => entry.name === id).clone();
+            const rack = new THREE.Vector3(-1.04, 0.82 + Math.floor(index / 4) * 0.43, 9.35 + (index % 4) * 0.52);
+            const clearance = -new THREE.Box3().setFromObject(model).min.y + 0.004;
+            const flame = id === 'candle' ? mesh(model, new THREE.SphereGeometry(0.01, 8, 6), amber, 0, 0.093, 0.014) : null;
+            if (flame) { flame.visible = false; flame.scale.y = 1.65; }
+            house.root.add(model);
+            const gear = { item, model, rack, clearance, flame, node: { kind: 'equipment', itemId: id, label: 'Pick up ' + item.label } };
+            gearById.set(id, gear);
+            moveGear(gear, 'rack');
+        });
         camera.far = map.id === 'annex' ? 95 : 60;
         camera.updateProjectionMatrix();
         if (weather === 'Rain' || weather === 'Snow') {
@@ -414,7 +421,10 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
             const facing = distance > 0.1 ? (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / distance : 1;
             if (facing < -0.27 && distance > 0.55 && target.kind !== 'exit') continue;
             if (distance > 0.55 && target.kind !== 'door' && !visibleBetween(position.x, position.y, target.x, target.z, house.colliders)) continue;
-            const score = distance + (1 - facing) * 0.58;
+            const rackItem = target.kind === 'equipment' && target.y !== undefined;
+            const vertical = rackItem ? Math.abs(Math.atan2(target.y - camera.position.y, distance) - pitch) : 0;
+            if (rackItem && (facing < 0.45 || vertical > 0.42)) continue;
+            const score = distance + (1 - facing) * 0.58 + vertical;
             if (score < scores) { best = target; scores = score; }
         }
         return best;
@@ -422,7 +432,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
     function extract() {
         if (!contract || contract.phase === 'results') return;
         if (!exitAt() || hunting) {
-            warning = hunting ? 'The exit is locked during a hunt.' : 'Return to the front door to extract.';
+            warning = hunting ? 'The front door is locked during a hunt.' : 'Return to the van to extract.';
         } else contract.finish();
         publish();
     }
@@ -444,6 +454,10 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
             contract.collectBone();
             bone.visible = false;
             house.interactions.splice(house.interactions.indexOf(target), 1);
+        } else if (target.kind === 'equipment') {
+            takeGear(target.itemId);
+        } else if (target === house.frontDoor && target.locked) {
+            warning = 'The front door is locked during the hunt.';
         }
         else if (target.kind === 'hide') {
             hidden = true;
@@ -466,9 +480,10 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         publish();
     }
     function activateEquipment() {
-        if (!contract || contract.phase === 'results' || hidden) return;
+        if (!contract || contract.phase === 'results' || hidden || !tool) return;
         warning = '';
         const at = context();
+        if (gearById.get(tool).item.placed) { dropEquipment(); return; }
         const event = contract.snapshot().event;
         const eventRoom = event && house.rooms.find(({ id }) => id === event.roomId);
         contract.useTool(tool, { ...at, eventVisible: canSeeEvent(event),
@@ -481,22 +496,59 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         }
         actionSource = { until: clock + 2 };
         equipPulse = 1;
-        const equipment = INVESTIGATION_TOOLS.find((item) => item.id === tool);
-        if (equipment?.placed && at.roomId && !at.safe && contract.snapshot().placements.some((item) => item.id === tool && item.roomId === at.roomId)) {
-            const key = tool + ':' + at.roomId;
-            if (!placed.has(key)) {
-                const model = new THREE.Group();
-                model.position.set(position.x + Math.sin(yaw) * 0.55, house.elevation(position.y) + 0.10, position.y + Math.cos(yaw) * 0.55);
-                box(model, 0.24, tool === 'salt' ? 0.012 : 0.08, 0.18, tool === 'salt' ? paper : dark);
-                if (tool === 'candle') {
-                    const wax = cylinder(model, 0.034, 0.107, paper, 0, 0.11, 0);
-                    wax.rotation.x = 0;
-                    mesh(model, new THREE.SphereGeometry(0.018, 10, 8), amber, 0, 0.18, 0);
-                } else if (tool !== 'salt') box(model, 0.16, 0.012, 0.07, display, 0, 0.048, 0);
-                house.root.add(model);
-                placed.set(key, model);
+        publish();
+    }
+
+    function moveGear(gear, location) {
+        gear.location = location;
+        const index = house.interactions.indexOf(gear.node);
+        gear.model.visible = location !== 'held';
+        if (location === 'held') {
+            if (index >= 0) house.interactions.splice(index, 1);
+            return;
+        }
+        if (location === 'rack') {
+            gear.model.position.copy(gear.rack);
+            gear.model.rotation.set(0, Math.PI / 2, 0);
+        } else {
+            gear.model.position.set(position.x, house.elevation(position.y) + gear.clearance, position.y);
+            gear.model.rotation.set(0, yaw + Math.PI, 0);
+        }
+        Object.assign(gear.node, { x: gear.model.position.x, z: gear.model.position.z, y: location === 'rack' ? gear.rack.y : undefined });
+        if (index < 0) house.interactions.push(gear.node);
+    }
+
+    function takeGear(id, slot = inventory.indexOf(null)) {
+        const gear = gearById.get(id);
+        if (!gear || gear.location === 'held') return;
+        if (slot < 0) { warning = 'Drop an item to free a slot.'; return; }
+        if (gear.location === 'floor' && (gear.item.placed || id === 'camera')) {
+            contract.useTool(id, { ...context(), roomId: gear.roomId, inspect: true });
+            contract.recoverTool(id);
+        }
+        if (id === 'camera' && tripod) tripod.visible = false;
+        inventory = inventory.map((item, index) => index === slot ? id : item);
+        tool = id;
+        moveGear(gear, 'held');
+    }
+
+    function dropEquipment() {
+        if (!contract || !tool || hidden || captured || terminal || contract.phase === 'results') return;
+        const gear = gearById.get(tool);
+        const at = context();
+        warning = '';
+        if (exitAt()) moveGear(gear, 'rack');
+        else {
+            moveGear(gear, 'floor');
+            gear.roomId = at.roomId;
+            if (gear.item.placed && at.roomId) contract.useTool(tool, at);
+            if (tool === 'camera' && !at.safe) {
+                plantCamera();
+                gear.model.visible = false;
             }
         }
+        inventory = inventory.map((id) => id === tool ? null : id);
+        tool = null;
         publish();
     }
     function plantCamera() {
@@ -516,7 +568,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         }
         tripod.position.set(position.x, house.elevation(position.y), position.y);
         tripod.rotation.y = yaw + Math.PI;
-        publish();
+        tripod.visible = true;
     }
     function supply(id) {
         if (!contract || contract.phase === 'results') return;
@@ -544,7 +596,8 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
             stamina: Math.round(stamina), breaker: house.powered, atExit: exitAt(), canExtract: exitAt() && !hunting,
             prompt: hidden ? 'Leave hiding place' : action?.label, atRelic: nearRelic(), warning,
             mapName: map.name, seed, weather, battery: Math.round(battery), career: savedCareer, terminal, voiceMenu,
-            signal: terminal ? signal.map((entry) => entry.value) : undefined, cameraOnline: Boolean(tripod), cctv, inventory,
+            signal: terminal ? signal.map((entry) => entry.value) : undefined, cameraOnline: Boolean(tripod?.visible), cctv, inventory,
+            rack: [...gearById.values()].filter((gear) => gear.location === 'rack').map((gear) => gear.item.id),
             photos: snapshot.photos.map((photo) => ({ ...photo, preview: photoPreviews.get(photo.id) })),
             map: terminal ? { rooms: house.rooms, bounds: house.bounds, wire: snapshot.placements.find((entry) => entry.id === 'tripwire')?.roomId } : undefined,
             debug: debug ? { type: contract.ghostId, source: contract.ghostRoomId, path: trail.length, frozen, calls: lastDrawCalls } : undefined,
@@ -697,6 +750,13 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         }
         if (frozen || terminal || voiceMenu) return;
         const current = contract.snapshot();
+        const candle = gearById.get('candle');
+        if (candle?.flame) candle.flame.visible = candle.location === 'floor' && current.placements.some(({ id }) => id === 'candle');
+        const hunt = current.phase === 'hunt' || current.phase === 'warning';
+        if (hunt && !house.frontDoor.locked && Math.abs(position.x) < 0.69 && Math.abs(position.y - house.frontDoor.z) < 0.28) {
+            position.y = house.frontDoor.z - 0.32;
+        }
+        house.lockEntrance(hunt);
         if (weatherParticles) {
             const geometry = weatherParticles.geometry.attributes.position;
             for (let i = 1; i < geometry.array.length; i += 3) {
@@ -723,9 +783,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
             position.set(next.x, next.z);
 
         }
-        const hunt = current.phase === 'hunt' || current.phase === 'warning';
         debugPath.visible = debug && hunt;
-        house.lockEntrance(hunt);
         const contact = walking && moveGhost(dt, hunt, current);
         const detection = hunt && !hidden && (flashlight || equipmentNoise());
         const at = context();
@@ -773,13 +831,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
                 soundAt('step', next.x, next.z);
             }
         }
-        for (const [key, visual] of placed) {
-            if (!current.placements.some(({ id, roomId }) => key === id + ':' + roomId)) {
-                placed.delete(key);
-                visual.removeFromParent();
-                visual.traverse((part) => part.geometry?.dispose());
-            }
-        }
+
         if (previousPhase !== contract.phase) {
             previousPhase = contract.phase;
             if (contract.phase === 'results' && contact && player) {
@@ -798,7 +850,8 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         house.update(dt);
         relic.visible && (relic.children[1].rotation.y += dt * 1.1);
         const source = house.rooms.find((entry) => entry.id === contract.ghostRoomId);
-        orbs.visible = walking && (tool === 'camera' || tripod) && current.evidence.includes('motes');
+        const cameraRoom = tripod?.visible ? gearById.get('camera').roomId : roomAtPlayer()?.id;
+        orbs.visible = walking && (tool === 'camera' || tripod?.visible) && contract.lensHasMotes(cameraRoom);
         const room = roomAtPlayer();
         breath.visible = walking && !hidden && room?.id === source?.id && current.temperature < 0;
         if (breath.visible) {
@@ -821,7 +874,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
                 && visibleBetween(position.x, position.y, position.x + dx * 0.9, position.y + dz * 0.9, house.colliders);
             ash.position.set(source.entrance.x - Math.sign(source.entrance.x) * 0.081, house.elevation(source.entrance.z) + 1.26, source.entrance.z - 0.67);
         }
-        if (room?.id !== source?.id && orbs.visible && !tripod) orbs.visible = false;
+        if (room?.id !== source?.id && orbs.visible && !tripod?.visible) orbs.visible = false;
         const bob = motion.lengthSq() > 0 && walking && !hidden ? Math.sin(clock * 10) * 0.035 : 0;
         camera.position.set(position.x, house.elevation(position.y) + (hidden || held.has('crouch') ? 1.05 : 1.58) + bob, position.y);
         camera.rotation.set(pitch, yaw + Math.PI, 0);
@@ -913,13 +966,12 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         if (event.target?.closest?.('input, select, textarea, button') && event.code !== 'Escape') return false;
         if (KEYS[event.code] && !selecting && !terminal && !voiceMenu) { input(KEYS[event.code], down); return true; }
         if (event.code === 'Escape' && down && (terminal || voiceMenu)) { closeMenus(); return true; }
+        if (terminal) return false;
         if (down && !contract && event.code === 'Escape') { onLeave(); return true; }
         if (!down || event.repeat || !contract) return false;
         if (event.code === 'KeyE') interact();
-        else if (event.code === 'KeyG') {
-            if (tool === 'camera') plantCamera();
-            else if (INVESTIGATION_TOOLS.find(({ id }) => id === tool)?.placed) activateEquipment();
-        } else if (event.code === 'KeyQ') activateEquipment();
+        else if (event.code === 'KeyG') dropEquipment();
+        else if (event.code === 'KeyQ') activateEquipment();
         else if (event.code === 'KeyF') toggleFlashlight();
         else if (event.code === 'KeyX') extract();
         else if (event.code === 'KeyV') { voiceMenu = !voiceMenu; held.clear(); document.exitPointerLock?.(); publish(); }
@@ -953,7 +1005,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         } else if (event.type === 'pointerup' || event.type === 'pointercancel') dragging = null;
     }
     return {
-        start, cycle, speak, closeMenus, use: activateEquipment, interact, extract, input, look, key, pointer, selectTool, flashlight: toggleFlashlight, supply,
+        start, cycle, speak, closeMenus, drop: dropEquipment, use: activateEquipment, interact, extract, input, look, key, pointer, selectTool, flashlight: toggleFlashlight, supply,
         debugAction(action) {
             if (!debug) return;
             if (action === 'hunt') contract.forceHunt();
@@ -963,13 +1015,13 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
             publish();
         },
         assignSlot(slot, id) {
-            if (!terminal || !Number.isInteger(slot) || slot < 0 || slot > 2 || !INVESTIGATION_TOOLS.some((item) => item.id === id)) return;
-            const previous = inventory.indexOf(id);
-            const next = inventory.slice();
-            if (previous >= 0) next[previous] = next[slot];
-            next[slot] = id;
-            inventory = next;
-            if (!inventory.includes(tool)) tool = id;
+            if (!terminal || !Number.isInteger(slot) || slot < 0 || slot > 2) return;
+            if (id && gearById.get(id)?.location !== 'rack') return;
+            const previous = inventory[slot];
+            if (previous) moveGear(gearById.get(previous), 'rack');
+            inventory = inventory.map((item, index) => index === slot ? null : item);
+            if (tool === previous) tool = null;
+            if (id) takeGear(id, slot);
             publish();
         },
         selectGhost(id) { contract?.setGuess(id); publish(); },
@@ -979,7 +1031,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         step,
         render(renderer, aspect) {
             if (camera.aspect !== aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
-            if (contract && !captured && renderer.setRenderTarget && (tool === 'camera' || terminal && tripod)) {
+            if (contract && !captured && renderer.setRenderTarget && (tool === 'camera' || terminal && tripod?.visible)) {
                 const source = terminal && tripod ? tripodView : camera;
                 source.getWorldPosition(lensCamera.position);
                 source.getWorldQuaternion(lensCamera.quaternion);
@@ -989,7 +1041,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
                 const previous = renderer.getRenderTarget();
                 renderer.setRenderTarget(lensTarget);
                 renderer.render(scene, lensCamera);
-                if (terminal && tripod && performance.now() >= nextFeed && renderer.readRenderTargetPixels) {
+                if (terminal && tripod?.visible && performance.now() >= nextFeed && renderer.readRenderTargetPixels) {
                     nextFeed = performance.now() + 330;
                     monitorCanvas ??= Object.assign(document.createElement('canvas'), { width: lensTarget.width, height: lensTarget.height });
                     monitorPixels ??= new Uint8Array(lensTarget.width * lensTarget.height * 4);

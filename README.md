@@ -20,11 +20,11 @@ Knock on the room door three times, enter when it opens, and walk to the end of 
 | Shift, Ctrl or C | Sprint, crouch |
 | E | Open doors, use switches, hide, recover a bone, or access the van terminal. With the mouse captured, you can also drag a nearby door. |
 | 1–3 or mouse wheel | Change tool |
-| Q, G | Use the selected tool, or place a deployable tool or the lens camera’s tripod |
+| Q, G | Use the selected tool with Q. Press G to place it at your feet, or return it to the rack by the van terminal. |
 | F, V, J | Flashlight, speak, journal |
 | F1 | Development build diagnostics |
 
-Submit your identification at the van terminal. You can also swap your three tool slots there and view a feed from a deployed tripod.
+Pick up tools from the van’s side wall with E. You can carry three and leave the rest on the rack or place them around the house. Use E to retrieve equipment and check any reading it collected. Submit your identification at the van terminal, where you can also swap your gear and view the tripod camera.
 
 To add an entity, add a profile and a unique evidence triple in [GhostTypes.ts](src/world/GhostTypes.ts). Threshold, speed, and eligibility hooks receive the current hunt context. Activity-specific scene behaviours live in `investigation.js`. Run `npm run typecheck` and `npm run test:run` after changing the profile table.
 

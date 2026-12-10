@@ -189,6 +189,7 @@ export function createInvestigationContract({ difficulty = 'standard', rooms, ra
         }
         if (tool.placed) {
             const locations = placements.get(tool.id) ?? new Map();
+            if (context.inspect && !locations.has(context.roomId)) return reading = 'The instrument is inactive.';
             if (!locations.has(context.roomId)) {
                 // One copy of each deployable instrument. Moving it resets its observation window.
                 locations.clear();
@@ -305,6 +306,8 @@ export function createInvestigationContract({ difficulty = 'standard', rooms, ra
     return {
         tick,
         useTool,
+        recoverTool(id) { placements.delete(id); },
+        lensHasMotes(roomId) { return roomId === room.id && signs.includes('motes'); },
         snapshot,
         get ghostRoomId() { return room.id; },
         ghostSpeed(context) { return ghost.speed?.(huntContext(context), 1.7 + sightTime * (1.1 / 12)) ?? (1.7 + sightTime * (1.1 / 12)); },
