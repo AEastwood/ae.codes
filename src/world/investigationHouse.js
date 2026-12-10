@@ -377,9 +377,10 @@ export function buildInvestigationHouse({ map, random = () => 0.5 } = {}) {
         let target = 0;
         const node = { id: id + '-door', kind: 'door', x, z: dz, room,
             setShadow(enabled) { door.children.forEach((part) => { part.castShadow = enabled; }); },
-            get label() { return target ? 'Close door' : 'Open door'; },
-            get open() { return target === 1; },
-            act() { target = 1 - target; },
+            get label() { return target >= 0.5 ? 'Close door' : 'Open door'; },
+            get open() { return target >= 0.5; },
+            act() { target = target >= 0.5 ? 0 : 1; },
+            drag(delta) { target = THREE.MathUtils.clamp(target + delta, 0, 1); },
             ensureOpen() { target = 1; },
             update(dt) {
                 opening = THREE.MathUtils.lerp(opening, target, 1 - Math.exp(-dt * 9));

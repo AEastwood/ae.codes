@@ -140,6 +140,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
     const amber = new THREE.MeshBasicMaterial({ color: '#f3a747' });
     const violet = new THREE.MeshBasicMaterial({ color: '#8a51d9' });
     const paper = new THREE.MeshStandardMaterial({ color: '#c2b397', roughness: 0.96 });
+    let meterNeedle;
     rounded(chair, 0.69, 0.16, 0.64, warm, 0, 0.45);
     rounded(chair, 0.70, 0.51, 0.13, warm, 0, 0.74, -0.30).rotation.x = -0.12;
     for (const x of [-0.29, 0.29]) {
@@ -176,6 +177,34 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
             rounded(shell, 0.091, 0.067, 0.18, steel, 0, 0.019, -0.018);
             rounded(shell, 0.060, 0.042, 0.005, display, 0, 0.023, 0.075);
             cylinder(shell, 0.022, 0.018, rubber, 0, 0.018, -0.108);
+        } else if (id === 'tripwire') {
+            rounded(shell, 0.072, 0.11, 0.068, rubber, -0.053, 0.015);
+            rounded(shell, 0.072, 0.11, 0.068, steel, 0.053, 0.015);
+            for (const side of [-1, 1]) cylinder(shell, 0.025, 0.007, amber, side * 0.053, 0.026, -0.039);
+        } else if (id === 'salt') {
+            cylinder(shell, 0.040, 0.163, paper, 0, 0, 0);
+            cylinder(shell, 0.044, 0.027, steel, 0, 0, -0.088);
+            for (let dot = -2; dot <= 2; dot += 1) cylinder(shell, 0.003, 0.002, rubber, dot * 0.012, 0, -0.104);
+        } else if (id === 'candle') {
+            const wax = cylinder(shell, 0.031, 0.135, paper, 0, 0, 0.014);
+            wax.rotation.x = 0;
+            cylinder(shell, 0.004, 0.020, rubber, 0, 0.074, 0.014).rotation.x = 0;
+            cylinder(shell, 0.052, 0.012, steel, 0, -0.066, 0.014).rotation.x = 0;
+        } else if (id === 'meter') {
+            rounded(shell, 0.143, 0.051, 0.198, rubber);
+            rounded(shell, 0.128, 0.014, 0.105, steel, 0, 0.031, -0.035);
+            rounded(shell, 0.112, 0.007, 0.091, paper, 0, 0.039, -0.035);
+            for (let i = 0; i < 5; i += 1) {
+                const angle = (i - 2) * 0.43;
+                const tick = box(shell, 0.003, 0.002, 0.010, i === 4 ? amber : rubber,
+                    Math.sin(angle) * 0.047, 0.044, -0.008 - Math.cos(angle) * 0.047);
+                tick.rotation.y = -angle;
+            }
+            meterNeedle = new THREE.Group();
+            meterNeedle.position.set(0, 0.046, -0.008);
+            shell.add(meterNeedle);
+            box(meterNeedle, 0.0028, 0.0028, 0.055, amber, 0, 0, -0.027);
+            rounded(shell, 0.035, 0.010, 0.021, rubber, 0, 0.031, 0.056);
         } else {
             rounded(shell, 0.14, 0.061, 0.203, rubber);
             rounded(shell, 0.12, 0.043, 0.172, dark, 0, 0.016);
@@ -809,6 +838,8 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         tools.visible = walking && !hidden;
         for (const handheldModel of handheld) handheldModel.visible = handheldModel.name === tool;
         display.color.set(hunting && !flicker ? '#303333' : '#81f4c8');
+        const meterLevel = Number(current.reading.match(/Static meter: ([1-5])/)?.[1] ?? 1);
+        meterNeedle.rotation.y = THREE.MathUtils.lerp(meterNeedle.rotation.y, (3 - meterLevel) * 0.43, 1 - Math.exp(-12 * dt));
         if (clock >= lastReport) {
             lastReport = clock + 0.11;
             publish();
@@ -902,10 +933,18 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
     function pointer(event) {
         if (selecting && !contract || terminal || voiceMenu || captured) return;
         if (event.type === 'pointerdown') {
+            const door = contract && document.pointerLockElement && nearest();
+            if (door?.kind === 'door') {
+                dragging = { id: event.pointerId, door };
+                return;
+            }
             if (event.pointerType === 'mouse' && event.currentTarget?.requestPointerLock && !document.pointerLockElement) {
                 try { event.currentTarget.requestPointerLock()?.catch(() => {}); } catch { /* Drag look remains available. */ }
             }
             dragging = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        } else if (event.type === 'pointermove' && dragging?.door) {
+            dragging.door.drag(Math.abs(event.movementX) > 0 ? event.movementX * 0.006 : -event.movementY * 0.005);
+            nextPath = 0;
         } else if (event.type === 'pointermove' && document.pointerLockElement) look(event.movementX, event.movementY);
         else if (event.type === 'pointermove' && dragging?.id === event.pointerId) {
             look(event.clientX - dragging.x, event.clientY - dragging.y);

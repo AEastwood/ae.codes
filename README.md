@@ -18,7 +18,7 @@ Knock on the room door three times, enter when it opens, and walk to the end of 
 | --- | --- |
 | WASD, mouse | Move and look. Click the scene to capture the mouse, or drag to look. |
 | Shift, Ctrl or C | Sprint, crouch |
-| E | Open doors, use switches, hide, recover a bone, or access the van terminal |
+| E | Open doors, use switches, hide, recover a bone, or access the van terminal. With the mouse captured, you can also drag a nearby door. |
 | 1–3 or mouse wheel | Change tool |
 | Q, G | Use the selected tool, or place a deployable tool or the lens camera’s tripod |
 | F, V, J | Flashlight, speak, journal |
