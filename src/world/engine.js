@@ -151,8 +151,10 @@ export async function createWorld({
             // Keep the current angle for this visit.
         }
     }
-    scene.add(room.root, room.lab.root);
+    const arena = room.lab.arena;
+    scene.add(room.root, room.lab.root, arena.root);
     let inLab = false;
+    let inArena = false;
 
     const ambient = new THREE.HemisphereLight(0xa9b8ff, 0x3b2a24, 1.5);
     scene.add(ambient);
@@ -296,10 +298,10 @@ export async function createWorld({
         threshold: new THREE.Vector3(4.23, 0, PASSAGE_Z),
         anchor: new THREE.Vector3(4.42, 1.36, PASSAGE_Z), label: () => 'Return to bedroom',
     };
-    const things = [computer, ...room.interactions, labEntrance, labExit, room.lab.console, ...room.lab.interactions];
+    const things = [computer, ...room.interactions, labEntrance, labExit, room.lab.console, ...room.lab.interactions, ...arena.interactions];
     let lastLabStatus = '';
     function reportLabStatus() {
-        const status = inLab ? room.lab.status() : null;
+        const status = inArena ? { sector: 'Specimen 07', boss: arena.status() } : inLab ? room.lab.status() : null;
         const key = JSON.stringify(status);
         if (key === lastLabStatus) return;
         lastLabStatus = key;
@@ -312,6 +314,7 @@ export async function createWorld({
     const withGuitar = () => mode === 'guitarfocus' || mode === 'guitar' || mode === 'guitarleave';
     function canUse(thing) {
         if (!thing || Boolean(thing.lab) !== inLab) return false;
+        if (Boolean(thing.arena) !== inArena) return false;
         if (thing.available && !thing.available()) return false;
         if (thing === room.door && hauntedDoorOpen) return hauntedDoorAge >= 2.1;
         if (thing.kind === 'desk-height') return thing.height !== (manualDeskHeight ?? room.desk.height);
@@ -454,6 +457,17 @@ export async function createWorld({
             return;
         }
         if (!thing || !canUse(thing) || (mode !== 'explore' && mode !== 'approach')) return;
+        if (thing.immediate) {
+            if (me.position.distanceTo(thing.standPoint) < NEAR_THING) {
+                me.goal = null;
+                me.arrivedAt = null;
+                setMode('explore');
+                room.lab.enableSound();
+                if (thing.id === 'arena-return') switchArena(false);
+                else thing.act();
+            }
+            return;
+        }
         me.arrivedAt = null;
         computerChairEntry = thing === computer && chairAtDesk() ? findChairEntry() : null;
         if (computerChairEntry) {
@@ -498,8 +512,34 @@ export async function createWorld({
         if (mode === 'play' && game.press('b') === 'exit') leave();
     }
 
+    function switchArena(enter) {
+        inArena = enter;
+        room.lab.root.visible = !enter;
+        arena.root.visible = enter;
+        if (enter) {
+            arena.begin();
+            me.position.copy(arena.spawn);
+            ambient.intensity = 1.12;
+            key.intensity = 1.36;
+            view.yaw = 0;
+        } else {
+            me.position.set(-22.36, 0, 4.70);
+            ambient.intensity = 0.76;
+            key.intensity = 0.78;
+            view.yaw = -0.18;
+        }
+        me.speed = 0;
+        me.goal = null;
+        me.arrivedAt = null;
+        view.target.copy(me.position).setY(1.15);
+        marker.material.opacity = 0;
+        setMode('explore');
+    }
+
     function arrive(thing) {
-        if (thing === computer && computerChairEntry) {
+        if (thing.id === 'lab-arena') {
+            switchArena(true);
+        } else if (thing === computer && computerChairEntry) {
             releaseKeys();
             const [left, right] = room.chair.grips.map((grip) => grip.getWorldPosition(new THREE.Vector3()));
             const entry = me.position.clone();
@@ -1143,10 +1183,8 @@ export async function createWorld({
             const step = me.goal ? Math.min(me.speed * dt, directionTo(me.position, me.goal.point).distance) : me.speed * dt;
             const before = me.position.clone();
             const wanted = { x: me.position.x + direction.x * step, z: me.position.z + direction.z * step };
-            const next = resolveCollisions(
-                wanted,
-                PLAYER_RADIUS, inLab ? room.lab.colliders : room.colliders, inLab ? room.lab.bounds : room.bounds,
-            );
+            const space = inArena ? arena : inLab ? room.lab : room;
+            const next = resolveCollisions(wanted, PLAYER_RADIUS, space.colliders, space.bounds);
             me.position.set(next.x, 0, next.z);
             me.yaw = turnTowards(me.yaw, yawOf(direction), dt * 11);
             // Walking into furniture: give up on the goal after a moment rather than moonwalking forever
@@ -1165,7 +1203,7 @@ export async function createWorld({
         }
 
         const inDoorway = Math.abs(me.position.z - PASSAGE_Z) < 0.39;
-        if (direction && inDoorway && (inLab ? me.position.x > 4.11 : room.bookshelf.open && me.position.x < -4.11)) {
+        if (!inArena && direction && inDoorway && (inLab ? me.position.x > 4.11 : room.bookshelf.open && me.position.x < -4.11)) {
             inLab = !inLab;
             room.root.visible = !inLab;
             room.lab.root.visible = inLab;
@@ -1446,13 +1484,15 @@ export async function createWorld({
             if (hatchAge >= 1.05) setMode('chairrace');
         }
         moveCamera(dt);
-        updateWalls(inLab ? room.lab.walls : room.walls, camera.position, dt);
+        if (!inArena) updateWalls(inLab ? room.lab.walls : room.walls, camera.position, dt);
         room.bookshelf.update(dt);
         if (hauntedDoorOpen) {
             hauntedDoorAge += dt;
             room.door.open(easeInOutCubic(Math.min(hauntedDoorAge / 2.1, 1)), hauntedDoorAge);
         }
-        if (inLab) {
+        if (inArena) {
+            arena.update(dt, now / 1000, me.position);
+        } else if (inLab) {
             room.lab.update(dt, now / 1000, me.position);
             room.lab.cutaway(camera.position, sightLines[0].set(me.position.x, 1.55, me.position.z), dt);
         }

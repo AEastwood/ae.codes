@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import demonDaysPoster from '../assets/gorillaz-demon-days.png';
 import manchesterWindow from '../assets/manchester-apartment-view.webp';
 import { buildAlienLab, PASSAGE_WIDTH, PASSAGE_Z } from './alienLab';
+import { buildRayGunTrophy } from './alienArena';
 import { buildPurpleGuitar } from './guitar/instrument';
 import { buildHaunting } from './hauntedDoor';
 import { distanceToBox, PLAYER_RADIUS } from './movement';
@@ -266,7 +267,7 @@ function createKit(gradientMap) {
   Walls: each one is a slab that drops to a low stub whenever the camera is behind it (dollhouse
   style), taking whatever hangs on it along.
 */
-function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, bookshelfOpening = false, leftOpening = bookshelfOpening ? PASSAGE_Z : null } = {}) {
+function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, bookshelfOpening = false, leftOpening = bookshelfOpening ? PASSAGE_Z : null, surfaceMaterial = null } = {}) {
     const defs = [
         { name: 'back', length: W + T * 2, pos: [0, 0, BACK - T / 2], ry: 0, normal: [0, 0, 1], point: [0, 0, BACK] },
         { name: 'front', length: W + T * 2, pos: [0, 0, D / 2 + T / 2], ry: 0, normal: [0, 0, -1], point: [0, 0, D / 2] },
@@ -278,7 +279,7 @@ function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, b
         slab.position.set(...def.pos);
         slab.rotation.y = def.ry;
         root.add(slab);
-        const wallMaterial = new THREE.MeshLambertMaterial({ color: wall });
+        const wallMaterial = surfaceMaterial ?? new THREE.MeshLambertMaterial({ color: wall });
         const skirtingSection = (min, max) => {
             const x = (min + max) / 2;
             kit.box(slab, max - min, 0.14, T + 0.04, trim, { x, y: 0.07, outline: false, cast: false });
@@ -301,6 +302,13 @@ function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, b
             kit.part(slab, geometry, wall, { outline: false, cast: false, material: wallMaterial });
             skirtingSection(-half, left);
             skirtingSection(right, half);
+        } else if (surfaceMaterial) {
+            const geometry = new THREE.BoxGeometry(def.length, H, T);
+            const uv = geometry.attributes.uv;
+            for (let i = 0; i < uv.count; i += 1) {
+                uv.setXY(i, uv.getX(i) * (i < 8 ? T : def.length), uv.getY(i) * (i >= 8 && i < 16 ? T : H));
+            }
+            kit.part(slab, geometry, wall, { y: H / 2, cast: false, material: wallMaterial });
         } else {
             kit.box(slab, def.length, H, T, wall, { y: H / 2, cast: false, material: wallMaterial });
             skirtingSection(-half, half);
@@ -1583,7 +1591,7 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
     const walls = buildWalls(root, kit, { bookshelfOpening: true });
     const byName = Object.fromEntries(walls.map((wall) => [wall.name, wall]));
     const bookshelf = buildBookshelf(root, byName.left.mounts, kit);
-    const lab = buildAlienLab(kit, buildWalls);
+    const lab = buildAlienLab(kit, buildWalls, buildRayGunTrophy(root, kit));
     const blind = buildWindow(byName.back.mounts, kit);
     const updateClock = buildWallClock(byName.back.mounts, kit);
     buildBackWallDecor(byName.back.mounts);

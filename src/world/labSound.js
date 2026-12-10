@@ -29,6 +29,9 @@ export function createLabSound() {
         signal() {
             cue([0, 0.21, 0.42, 1.0, 1.21, 1.42].map((delay, index) => [delay, index < 3 ? 87 : 171, 0.13, 0.09]));
         },
+        guardianWarn() { cue([[0, 235, 0.27, 0.06], [0.25, 330, 0.26, 0.075]]); },
+        guardianBlast() { cue([[0, 55, 0.44, 0.18], [0.025, 155, 0.20, 0.045]]); },
+        guardianPulse() { cue([[0, 185, 0.28, 0.13], [0.09, 520, 0.55, 0.06]]); },
         dispose() { if (context && context.state !== 'closed') void context.close().catch(() => {}); },
     };
 }

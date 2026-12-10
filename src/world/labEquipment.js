@@ -168,10 +168,10 @@ export function buildLabEquipment(root, kit, walls, colliders) {
         const count = vertical ? 5 : 7;
         for (let i = 0; i < count; i += 1) {
             const along = (i - (count - 1) / 2) * 1.18;
-            const x = wall.point.x + wall.normal.x * 0.045 + (vertical ? 0 : along);
-            const z = wall.point.z + wall.normal.z * 0.045 + (vertical ? along : 0);
+            const x = wall.point.x + wall.normal.x * 0.036 + (vertical ? 0 : along);
+            const z = wall.point.z + wall.normal.z * 0.036 + (vertical ? along : 0);
             const rotation = vertical ? Math.PI / 2 : 0;
-            kit.box(wall.mounts, 1.05, 0.19, 0.07, SHELL, { x, z, y: 2.72, ry: rotation, outline: false });
+            kit.box(wall.mounts, 1.05, 0.19, 0.08, SHELL, { x, z, y: 2.72, ry: rotation, outline: false });
             kit.box(wall.mounts, 0.71, 0.035, 0.084, null, { x, z, y: 2.72, ry: rotation, material: power, outline: false });
         }
     }

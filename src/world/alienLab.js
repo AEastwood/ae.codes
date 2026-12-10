@@ -5,6 +5,9 @@ import { buildLabEquipment } from './labEquipment';
 import { createLabRelease } from './labRelease';
 import { buildLabWing, LAB_BOUNDS, LAB_LINK_Z, TRANSIT_END } from './labWing';
 import { createLabSound } from './labSound';
+import { createLabSurfaces } from './labSurfaces';
+import { rigLabSpecimen } from './labSpecimenRig';
+import { buildAlienArena } from './alienArena';
 
 export const PASSAGE_Z = -1.7;
 export const PASSAGE_WIDTH = 1.37;
@@ -55,10 +58,12 @@ function buildSpecimen(pod) {
     pod.add(specimen);
     let requested = false;
     let disposed = false;
+    let pose;
 
     return {
         object: specimen,
-        update(time) {
+        pose(distance, stride, time) { pose?.(distance, stride, time); },
+        update(time, inPod) {
             if (!requested) {
                 requested = true;
                 // Mint, Gray Alien Creature, CC0 1.0.
@@ -70,6 +75,8 @@ function buildSpecimen(pod) {
                     const bounds = new THREE.Box3().setFromObject(scene);
                     const centre = bounds.getCenter(new THREE.Vector3());
                     const scale = 1.57 / (bounds.max.y - bounds.min.y);
+                    const mesh = scene.getObjectByName('Mesh');
+                    if (mesh?.isMesh) pose = rigLabSpecimen(mesh);
                     scene.scale.setScalar(scale);
                     scene.position.set(-centre.x * scale, -bounds.min.y * scale, -centre.z * scale);
                     specimen.add(scene);
@@ -77,19 +84,23 @@ function buildSpecimen(pod) {
                     if (!disposed) console.warn('Could not load the cryochamber specimen', error);
                 });
             }
-            specimen.position.y = 0.52 + Math.sin(time * 1.6) * 0.029;
-            specimen.rotation.y = 0.17 + Math.sin(time * 0.74) * 0.09;
+            if (inPod) {
+                specimen.position.y = 0.52 + Math.sin(time * 1.6) * 0.029;
+                specimen.rotation.y = 0.17 + Math.sin(time * 0.74) * 0.09;
+            }
         },
         dispose() { disposed = true; },
     };
 }
-export function buildAlienLab(kit, walls) {
+export function buildAlienLab(kit, walls, unlockTrophy) {
     const CYAN = new THREE.MeshBasicMaterial({ color: '#60e9e8', toneMapped: false });
     const AMBER = new THREE.MeshBasicMaterial({ color: '#ffac68', toneMapped: false });
     const root = new THREE.Group();
     root.name = 'Hidden xenobiology lab';
     root.visible = false;
     const colliders = [];
+    const surfaces = createLabSurfaces();
+    const tiles = ['#2c4148', '#364a50'].map(surfaces.tile);
     const machine = (x, z, width, depth, height) => {
         kit.box(root, width, height, depth, INK, { x, y: height / 2, z });
         colliders.push({ minX: x - width / 2, maxX: x + width / 2, minZ: z - depth / 2, maxZ: z + depth / 2 });
@@ -98,17 +109,20 @@ export function buildAlienLab(kit, walls) {
     floor.name = 'floor';
     for (let x = -3.75; x < 4; x += 1.5) {
         for (let z = -2.8; z < 3; z += 1.4) {
-            kit.box(root, 1.48, 0.006, 1.38, (Math.round(x + z) % 3 === 0) ? '#2c4148' : '#364a50', { x, z, outline: false, cast: false });
+            kit.box(root, 1.48, 0.006, 1.38, null, {
+                x, z, outline: false, cast: false, material: tiles[Math.round(x + z) % 3 === 0 ? 0 : 1],
+            });
         }
     }
-    const structure = walls(root, kit, { wall: '#243943', trim: STEEL, leftOpening: LAB_LINK_Z });
+    const structure = walls(root, kit, { wall: '#243943', trim: STEEL, leftOpening: LAB_LINK_Z, surfaceMaterial: surfaces.wall('#354b53') });
     const equipment = buildLabEquipment(root, kit, structure, colliders);
     const program = createLabRelease();
     const sound = createLabSound();
-    const wing = buildLabWing(root, kit, colliders, program, equipment, sound);
+    const wing = buildLabWing(root, kit, colliders, program, equipment, sound, surfaces);
+    const arena = buildAlienArena(kit, sound, unlockTrophy);
     for (const z of [-3.5, 3.5]) colliders.push({ minX: -4.51, maxX: 4.52, minZ: z - 0.08, maxZ: z + 0.08 });
     for (const wall of structure) {
-        kit.box(wall.mounts, wall.name === 'back' || wall.name === 'front' ? 8.7 : 6.8, 0.019, 0.02, null, {
+        kit.box(wall.mounts, wall.name === 'back' || wall.name === 'front' ? 8.7 : 6.8, 0.019, 0.055, null, {
             x: wall.point.x + wall.normal.x * 0.025, y: 2.56, z: wall.point.z + wall.normal.z * 0.025,
             ry: wall.normal.x ? Math.PI / 2 : 0, material: CYAN, outline: false, cast: false,
         });
@@ -170,7 +184,11 @@ export function buildAlienLab(kit, walls) {
             pane.rotation.y = opening * (index === 0 ? -0.2 : 0.2);
         });
         if (journey < 2.3) return;
-        const walking = Math.min(journeyLength, (journey - 2.3) * 1.82);
+        const speed = 1.38;
+        const distance = (journey - 2.3) * speed;
+        const walking = Math.min(journeyLength, distance);
+        const stride = THREE.MathUtils.smoothstep(walking, 0, 0.35)
+            * (1 - THREE.MathUtils.smoothstep(walking, journeyLength - 0.6, journeyLength));
         let travelled = 0;
         for (let index = 1; index < route.length; index += 1) {
             const from = route[index - 1];
@@ -185,9 +203,13 @@ export function buildAlienLab(kit, walls) {
             travelled += length;
         }
         specimen.object.position.copy(traveller).sub(pod.position);
-        specimen.object.position.y = Math.max(0, 0.52 - walking * 0.52) + Math.abs(Math.sin(time * 7)) * 0.045;
-        specimen.object.rotation.set(0, Math.atan2(direction.x, direction.z), Math.sin(time * 7) * 0.028);
-        const dissolve = THREE.MathUtils.smoothstep((journey - 2.3) * 1.82, journeyLength - 0.20, journeyLength + 1.8);
+        specimen.object.position.y = Math.max(0, 0.52 - walking * 0.52)
+            + Math.abs(Math.sin(walking / 1.05 * Math.PI * 2)) * stride * 0.024;
+        const yaw = Math.atan2(direction.x, direction.z);
+        const angle = yaw - specimen.object.rotation.y;
+        specimen.object.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(1, dt * 9);
+        specimen.pose(walking, stride, time);
+        const dissolve = THREE.MathUtils.smoothstep(distance, journeyLength - 0.20, journeyLength + 1.8);
         specimen.object.scale.setScalar(1 - dissolve);
         if (!transit && walking >= journeyLength) {
             transit = true;
@@ -249,9 +271,9 @@ export function buildAlienLab(kit, walls) {
     root.add(fill);
 
     return {
-        root, walls: structure, bounds: LAB_BOUNDS, colliders, exit,
+        root, walls: structure, bounds: LAB_BOUNDS, colliders, exit, arena,
         enableSound: sound.enable,
-        dispose() { specimen.dispose(); wing.dispose(); sound.dispose(); },
+        dispose() { specimen.dispose(); wing.dispose(); arena.dispose(); sound.dispose(); },
         interactions: [...equipment.interactions, ...wing.interactions],
         status() { return { ...equipment.status(), ...program.status(), archive: equipment.archiveDecoded, sector }; },
         cutaway: wing.cutWalls,
@@ -280,7 +302,8 @@ export function buildAlienLab(kit, walls) {
             scanner.position.y = 0.41 + Math.sin(scanAge * Math.PI / 4) * 1.78;
             screen.visible = !scanningNow;
             scanScreen.visible = scanningNow;
-            specimen.update(time);
+            specimen.update(time, journey < 2.3);
+            if (journey < 2.3) specimen.pose(0, 0, time);
             guideSpecimen(dt, time);
             wing.update(dt, time, state, journey);
             if (released && journey >= 2.6 && colliders.includes(podCollision)) {

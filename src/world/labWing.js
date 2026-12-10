@@ -31,7 +31,7 @@ function signMaterial(title, caption) {
     return new THREE.MeshBasicMaterial({ map, toneMapped: false });
 }
 
-export function buildLabWing(root, kit, colliders, program, equipment, sound) {
+export function buildLabWing(root, kit, colliders, program, equipment, sound, finishes) {
     const wing = new THREE.Group();
     wing.name = 'Xenobiology annex';
     root.add(wing);
@@ -40,7 +40,7 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
     const gold = new THREE.MeshBasicMaterial({ color: '#ffc580', toneMapped: false });
     const violet = new THREE.MeshBasicMaterial({ color: '#b3a0ff', toneMapped: false });
     const red = new THREE.MeshBasicMaterial({ color: '#ff7771', toneMapped: false });
-    const locker = new THREE.MeshStandardMaterial({ color: '#354b53', roughness: 0.55, metalness: 0.52 });
+    const locker = finishes.wall('#354b53');
     const ringMat = new THREE.MeshBasicMaterial({ color: '#7487b4', transparent: true, opacity: 0.7, toneMapped: false });
     let disposed = false;
     let miniatureOn = false;
@@ -55,11 +55,13 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
         return box;
     }
 
-    function model(name, x, y, z, size, yaw = 0) {
+    function model(name, x, y, z, size, yaw = 0, mount = null) {
         const anchor = new THREE.Group();
         anchor.position.set(x, y, z);
         anchor.rotation.y = yaw;
-        wing.add(anchor);
+        anchor.name = name;
+        if (mount) anchor.position.sub(mount.position);
+        (mount ?? wing).add(anchor);
         if (!assets.has(name)) {
             assets.set(name, loader.loadAsync(`${import.meta.env.BASE_URL}models/alien-lab/${name}.glb`).then(({ scene }) => {
                 if (disposed) { disposeObject(scene); return null; }
@@ -71,13 +73,14 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
         }
         void assets.get(name).then((source) => {
             if (!source || disposed) return;
-            const prop = source.clone();
+            // The sconce file contains several variants and unassembled parts.
+            const prop = mount ? source.getObjectByName('industrial_caged_sconce_c').clone() : source.clone();
             const bounds = new THREE.Box3().setFromObject(prop);
             const centre = bounds.getCenter(new THREE.Vector3());
             const dimensions = bounds.getSize(new THREE.Vector3());
             const scale = size / Math.max(dimensions.x, dimensions.y, dimensions.z);
             prop.scale.multiplyScalar(scale);
-            prop.position.set(-centre.x * scale, -bounds.min.y * scale, -centre.z * scale);
+            prop.position.set(-centre.x * scale, -bounds.min.y * scale, -(mount ? bounds.min.z : centre.z) * scale);
             prop.traverse((part) => { if (part.isMesh) part.castShadow = false; });
             anchor.add(prop);
         });
@@ -93,13 +96,14 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
         kit.box(group, w + 0.045, 0.12, d + 0.045, EDGE, { y: 0.06, outline: false, cast: false });
         const bounds = collide(x, z, w, d);
         surfaces.push({ group, bounds });
+        return group;
     }
     function deck(x, z, w, d) {
         kit.box(wing, w, 0.12, d, DECK, { x, y: -0.061, z, outline: false });
         const cols = Math.floor(w / 1.4);
         const rows = Math.floor(d / 1.3);
         const tile = new THREE.BoxGeometry(w / cols - 0.027, 0.014, d / rows - 0.027);
-        const pieces = TILES.map((color) => new THREE.InstancedMesh(tile, kit.toon(color), cols * rows));
+        const pieces = TILES.map((color) => new THREE.InstancedMesh(tile, finishes.tile(color), cols * rows));
         const count = [0, 0];
         const pose = new THREE.Matrix4();
         for (let row = 0; row < rows; row += 1) for (let col = 0; col < cols; col += 1) {
@@ -107,7 +111,7 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
             pose.makeTranslation(x + ((col + 0.5) / cols - 0.5) * w, 0, z + ((row + 0.5) / rows - 0.5) * d);
             pieces[index].setMatrixAt(count[index]++, pose);
         }
-        pieces.forEach((object, index) => { object.count = count[index]; wing.add(object); });
+        pieces.forEach((object, index) => { object.count = count[index]; object.receiveShadow = true; wing.add(object); });
     }
     function plaque(title, caption, x, y, z, yaw = 0, size = 2.15) {
         kit.part(wing, new THREE.PlaneGeometry(size, size / 4), null,
@@ -148,8 +152,8 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
     // The main lab only connects on the left through the link at z = 1.42.
     wall(-4.50, -3.34, 0.13, 7.72);
     wall(-4.50, 4.76, 0.13, 4.88);
-    wall(-11.25, -7.20, 13.5, 0.14);
-    wall(-14.75, 7.20, 20.5, 0.14);
+    const northWall = wall(-11.25, -7.20, 13.5, 0.14);
+    const southWall = wall(-14.75, 7.20, 20.5, 0.14);
     wall(-18, -2.4, 0.14, 9.6);
     wall(-21.5, 2.40, 7, 0.14);
     wall(-25, 4.80, 0.14, 4.8);
@@ -168,9 +172,9 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
     for (let i = -4; i <= 4; i += 1) kit.box(hatch, 0.172, 0.07, 0.13, null, {
         y: 0.04 + (i % 2) * 0.04, z: i * 0.19, material: gold, outline: false, cast: false,
     });
-    plaque('ENGINEERING', 'COOLANT · 2 → 3 → 1', -13.5, 2.12, -6.89);
-    plaque('SIGNAL CONTROL', 'MATCH THE CARRIER · BAND 4', -13.5, 2.08, -1.52);
-    plaque('OBSERVATORY', 'ORBITAL TARGET · DETENT 3', -12.8, 2.07, 2.8);
+    plaque('ENGINEERING', 'COOLANT MANIFOLD', -13.5, 2.12, -7.125);
+    plaque('SIGNAL CONTROL', 'CARRIER AND PHASE', -13.5, 1.66, -2.285);
+    plaque('OBSERVATORY', 'DUAL ORBITAL CONTROL', -12.8, 2.07, 7.125, Math.PI);
     plaque('TRANSIT VAULT', 'LOCKED BY CRYOSTASIS INTERLOCK', -17.87, 2.34, 4.70, Math.PI / 2);
     plaque('ENGINEERING', '01 / THERMAL SYSTEMS', -8.03, 2.45, -4.60, Math.PI / 2, 1.75);
     plaque('SIGNAL', '02 / RECEIVERS', -8.03, 2.45, 0, Math.PI / 2, 1.75);
@@ -205,11 +209,16 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
         miniatureOn = !miniatureOn;
         egg('toolbox', miniatureOn ? 'Prototype racing chair recovered. “Specimen 07 was disqualified for telekinesis.”' : 'Racing chair projection closed.');
     }, gold);
+    station('lab-service-notes', 'Read Engineering service notes', -10.25, -5.76, () =>
+        equipment.notify('Coolant: start at the middle relay. Visit the highest, then the lowest. Retrace to the middle. Receiver log: use the band one above the relay count, and the phase of the first relay.'), gold);
 
-    station('lab-carrier', 'Tune the deep-space receiver', -13.3, -0.30, requirePower(() => program.tune()));
+    station('lab-carrier', 'Adjust receiver band', -13.3, -0.30, requirePower(() => program.tune()));
+    station('lab-phase', 'Adjust receiver phase', -11.95, -0.30, requirePower(() => program.shiftPhase()));
+    station('lab-gate-telemetry', 'Read gate telemetry', -10.5, -0.30, () =>
+        equipment.notify('Gate telemetry: set the outer ring one detent below the locked band. Set the inner ring to twice the locked phase.'));
     const carrier = [];
     for (let i = 0; i < 5; i += 1) carrier.push(kit.box(wing, 0.17, 0.47, 0.05, null, {
-        x: -13.91 + i * 0.28, y: 1.43, z: -0.49, material: i === 3 ? gold : cyan, outline: false,
+        x: -13.91 + i * 0.28, y: 1.43, z: -0.49, material: cyan, outline: false,
     }));
     station('lab-radio-egg', 'Play the unidentified transmission', -15.9, -0.32, () => {
         recordingTime = 2;
@@ -217,8 +226,8 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
         egg('radio', 'An old recording plays. It is your own door knock, followed by a reply in perfect time.');
     });
     model('security_camera_01', -17.50, 2.03, -1.42, 0.71, Math.PI / 2);
-    model('industrial_caged_sconce', -5.48, 1.68, -3.85, 0.86, Math.PI / 2);
-    model('industrial_caged_sconce', -16.9, 1.74, 5.91, 0.76, Math.PI);
+    model('industrial_caged_sconce', -10.2, 1.68, -7.131, 0.62, 0, northWall);
+    model('industrial_caged_sconce', -11.7, 1.74, 7.131, 0.62, Math.PI, southWall);
 
     const orrery = new THREE.Group();
     orrery.position.set(-13.3, 1.32, 5.37);
@@ -228,7 +237,8 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
     kit.part(orrery, new THREE.IcosahedronGeometry(0.23, 2), null, { material: violet });
     const rings = [0.53, 0.78, 1.0].map((radius, index) => kit.part(orrery, new THREE.TorusGeometry(radius, 0.019, 8, 44), null,
         { rx: index * 0.8, material: index === 1 ? violet : cyan, outline: false, cast: false }));
-    station('lab-orbit', 'Align the orbital rings', -11.53, 4.07, requirePower(() => program.align()), violet);
+    station('lab-orbit', 'Rotate the outer ring', -11.53, 4.07, requirePower(() => program.align()), violet);
+    station('lab-inclination', 'Rotate the inner ring', -10.1, 4.07, requirePower(() => program.tilt()), violet);
     station('lab-star-egg', 'Open the old observation log', -15.55, 5.95,
         () => egg('observation', 'The first image from the telescope is a photograph of your room. The date is tomorrow.'), violet);
 
@@ -266,7 +276,7 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
     constellation.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(vertices), new THREE.LineBasicMaterial({ color: '#dbc8ff' })));
     vertices.forEach((point) => kit.sphere(constellation, 0.026, null, { x: point.x, y: point.y, material: violet, outline: false, cast: false }));
     station('lab-transit-log', 'Read the departing transmission', -21.4, 3.25, () => {
-        egg('departure', 'One last transmission: “Door unlocked. You can come visit when you are ready.”');
+        egg('departure', 'The signal repeats: “You opened my cage. Come through and see what you set free.”');
     }, violet);
     station('lab-echo', 'Activate the star-map echo', -22.7, 6.02, () => {
         echoVisible = !echoVisible;
@@ -274,6 +284,12 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
     }, red);
     for (const item of interactions.slice(-2)) item.available = () => hatchPosition === 1;
     collide(-24.05, 4.7, 0.30, 2.2);
+    interactions.push({
+        id: 'lab-arena', lab: true, targets: [aperture],
+        standPoint: new THREE.Vector3(-22.86, 0, 4.70), standYaw: -Math.PI / 2,
+        anchor: new THREE.Vector3(-23.7, 1.55, 4.70),
+        label: () => 'Enter the portal', available: () => program.status().transit,
+    });
 
     const sight = new THREE.Ray();
     const clip = new THREE.Vector3();
@@ -300,6 +316,7 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound) {
             carrier.forEach((bar, index) => { bar.scale.y = index === program.frequency ? 1.20
                 : 0.30 + Math.sin(time * 4 + index) * 0.07 + (recordingTime > 0 ? Math.abs(Math.sin(time * 22 + index)) * 0.6 : 0); });
             orrery.rotation.y = time * (state.alignment ? 0.58 : 0.22) + program.alignment * 0.55;
+            rings[0].rotation.x = program.inclination * Math.PI / 4;
             rings.forEach((ring, index) => { ring.rotation.z = Math.sin(time * (index + 1) * 0.35) * 0.58; });
             if (state.released && hatchPosition < 1) {
                 hatchPosition = Math.min(1, hatchPosition + dt * 1.1);

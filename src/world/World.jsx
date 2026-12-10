@@ -220,6 +220,16 @@ export default function World() {
             {labStatus && (
                 <aside className="pointer-events-none absolute left-3 top-3 z-10 max-w-[min(23rem,calc(100%-1.5rem))] rounded-lg border border-[#71efe2]/45 bg-[#101e29]/90 p-3 font-mono text-xs text-[#d2f9f4] sm:left-5 sm:top-5">
                     <h2 className="mb-1 text-sm font-bold tracking-wide text-[#8ff8ec]">{labStatus.sector}</h2>
+                    {labStatus.boss ? (
+                        <>
+                            {labStatus.boss.phase !== 'won' && (
+                                <p className="text-[#ffe0bb]">
+                                    Phase {labStatus.boss.stage}/3 · {labStatus.boss.defence} · Shields {labStatus.boss.shields}/4
+                                </p>
+                            )}
+                            <p role="status" className="mt-2 leading-relaxed">{labStatus.boss.message}</p>
+                        </>
+                    ) : <>
                     <p className={labStatus.alarm ? 'text-[#ff9388]' : 'text-[#91c8c6]'}>
                         {labStatus.alarm ? 'DRILL ACTIVE' : labStatus.power ? 'REACTOR ONLINE' : 'EMERGENCY POWER'} · {labStatus.channel}
                     </p>
@@ -231,6 +241,7 @@ export default function World() {
                         <p className="mt-1 text-[#91c8c6]">
                             Coolant {labStatus.coolant ? '✓' : '○'} · Receiver {labStatus.receiver ? '✓' : '○'} · Orbit {labStatus.alignment ? '✓' : '○'}
                         </p>
+                    </>}
                     </>}
                 </aside>
             )}
