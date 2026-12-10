@@ -31,7 +31,7 @@ const ease = (p) => 1 - ((1 - p) ** 3);
 const bounce = (phase) => (1 - phase) ** 2;
 
 // A repeatable noise value in -1..1 for a boil step and an index, so each drawing holds until the next step
-export function wobble(step, index) {
+function wobble(step, index) {
     let h = Math.imul(step + 0x9e3779b9, 374761393) ^ Math.imul(index + 1, 668265263);
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((((h ^ (h >>> 16)) >>> 0) / 4294967295) * 2) - 1;

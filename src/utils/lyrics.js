@@ -3,7 +3,7 @@ import feelGoodIncLyrics from '../assets/music/feel-good-inc.lrc?raw';
 const toSeconds = (minutes, seconds) => (Number(minutes) * 60) + Number(seconds);
 
 // Parses LRC, including enhanced LRC word timings: [mm:ss.xx]<mm:ss.xx>word <mm:ss.xx>word <mm:ss.xx>
-export function parseLrc(content) {
+function parseLrc(content) {
     return content
         .split('\n')
         .map((line) => line.trim())

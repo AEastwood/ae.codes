@@ -101,7 +101,7 @@ export function stepPerformance(state, { time, dt, playing, analysis, vocals, at
 }
 
 // Lighting palettes per section: [main beam, second beam, rim light] colours as rgb triples
-export const SECTION_COLOURS = {
+const SECTION_COLOURS = {
     quiet: [[23, 58, 77], [39, 117, 126], [54, 141, 130]],
     verse: [[39, 117, 126], [54, 141, 130], [140, 255, 205]],
     chorus: [[240, 214, 90], [240, 128, 40], [230, 60, 50]],
@@ -131,7 +131,7 @@ export const SHOTS = [
     { name: 'low', look: 'low', size: 380, width: 230, drift: 12 },
 ];
 // Reduced motion keeps one steady shot that shows the screen and all of him
-export const STEADY_SHOT = { name: 'steady', look: 'stage', size: 560, width: 280, drift: 6 };
+const STEADY_SHOT = { name: 'steady', look: 'stage', size: 560, width: 280, drift: 6 };
 
 const smooth = (p) => p * p * (3 - 2 * p);
 

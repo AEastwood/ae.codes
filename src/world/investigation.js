@@ -574,8 +574,8 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         if (!contract || contract.phase === 'results') return;
         warning = '';
         if (id === 'incense') contract.useIncense(context());
-        else if (id === 'wards' || id === 'ward') contract.placeWard(context());
-        else if (id === 'tonic' || id === 'medicine') contract.restoreSanity();
+        else if (id === 'wards') contract.placeWard(context());
+        else if (id === 'tonic') contract.restoreSanity();
         else if (id === 'relic' && nearRelic()) {
             contract.useRelic(context());
             relic.visible = false;

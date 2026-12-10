@@ -44,9 +44,9 @@ function buildSyllables(timeline) {
 
 const syllables = buildSyllables(lyricsTimeline);
 
-export const VOCALS_URL = `${import.meta.env.BASE_URL}data/feel-good-inc-vocals.bin`;
+const VOCALS_URL = `${import.meta.env.BASE_URL}data/feel-good-inc-vocals.bin`;
 // Loudness of the separated vocal track, 60 frames a second, one byte per frame (scripts/audio/vocals.py)
-export const VOCALS_FPS = 60;
+const VOCALS_FPS = 60;
 // Mouths shape a sound slightly before you hear it, so lead the audio a touch
 const LEAD_SECONDS = 0.03;
 // How far from a sung syllable its vowel still shapes the mouth (backing vocals, ad-libs)

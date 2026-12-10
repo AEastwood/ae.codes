@@ -7,7 +7,7 @@ import { buildPlaceholderAtlas } from './placeholderAtlas';
 import { cameraAt, createPerformance, PERFORMER_HEIGHT, referenceZoom, showAt, stepPerformance } from './director';
 import { createStageArt } from './scene';
 
-export const ATLAS_URL = `${import.meta.env.BASE_URL}gig/character/atlas.json`;
+const ATLAS_URL = `${import.meta.env.BASE_URL}gig/character/atlas.json`;
 // Frames to keep drawing after a pause, so his mouth closes and the camera settles before the loop idles
 const SETTLE_FRAMES = 40;
 

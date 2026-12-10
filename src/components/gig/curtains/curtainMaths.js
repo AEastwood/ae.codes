@@ -32,7 +32,7 @@ export const CLOSE = {
 };
 
 // Keyframes are sampled at this rate and played back linearly
-export const SAMPLE_FPS = 60;
+const SAMPLE_FPS = 60;
 
 // The bottom hem trails the top rail on a damped spring: natural frequency (Hz), damping, and how much of it shows
 const HEM_HZ = 1.25;
@@ -44,9 +44,9 @@ export const clamp01 = (value) => Math.min(1, Math.max(0, value));
 // 0-1 progress through a [start, end] window of the timeline
 export const span = (time, [start, end]) => clamp01((time - start) / (end - start));
 
-export const easeInOutSine = (p) => (1 - Math.cos(Math.PI * p)) / 2;
-export const easeInCubic = (p) => p ** 3;
-export const easeOutCubic = (p) => 1 - ((1 - p) ** 3);
+const easeInOutSine = (p) => (1 - Math.cos(Math.PI * p)) / 2;
+const easeInCubic = (p) => p ** 3;
+const easeOutCubic = (p) => 1 - ((1 - p) ** 3);
 export const smoothstep = (edge0, edge1, value) => {
     const p = clamp01((value - edge0) / (edge1 - edge0));
     return p * p * (3 - (2 * p));

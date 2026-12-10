@@ -11,7 +11,7 @@ const OUTLINE_WIDTH = 0.011;
 const HIDDEN_MATERIALS = /^mic/i;
 // Where the guitar sits in his hands, in the model's space: the Guitar clip's hands are posed around this
 // (GUITAR_POS and GUITAR_ROT in build_character.py)
-export const GUITAR_HOLD = { position: [-0.36, 0.84, 0.11], rotation: [0, -0.24, -1.13, 'YZX'] };
+const GUITAR_HOLD = { position: [-0.36, 0.84, 0.11], rotation: [0, -0.24, -1.13, 'YZX'] };
 
 export async function loadCharacter(onProgress = () => {}) {
     try {

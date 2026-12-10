@@ -33,10 +33,10 @@ export function createChairRaceSound() {
             } catch { /* The race also runs without sound. */ }
         },
         volume(level) { if (master) master.gain.value = level; },
-        update(speed, drift, boost, time, lastLap, playing, rivalSpeed = 0) {
+        update(speed, drift, boost, time, lastLap, playing) {
             if (audio?.state !== 'running') return;
             const now = audio.currentTime;
-            motor.frequency.setTargetAtTime(28 + speed * 2.2 + drift * 14 + (boost ? 12 : 0) + rivalSpeed * 0.12, now, 0.08);
+            motor.frequency.setTargetAtTime(28 + speed * 2.2 + drift * 14 + (boost ? 12 : 0), now, 0.08);
             mixer.gain.setTargetAtTime(playing ? 0.015 + speed * 0.0015 : 0.0001, now, 0.10);
             const index = Math.floor(time * (lastLap ? 5.5 : 4.45));
             if (!playing || index === musicStep) return;

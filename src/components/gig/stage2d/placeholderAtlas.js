@@ -358,7 +358,7 @@ function drawHead(ctx, [x, y], tilt) {
 }
 
 // One body drawing, in frame pixels with the origin at his feet
-export function drawFigure(ctx, bones) {
+function drawFigure(ctx, bones) {
     const { feet, knees, hipL, hipR, hips, shoulders, chest, neck, head, tilt, elbows, hands } = bones;
 
     for (const [index, side] of [[0, -1], [1, 1]]) {

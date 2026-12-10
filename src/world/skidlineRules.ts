@@ -25,7 +25,7 @@ export const SKIDLINE_GRID = [
 const POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
 export const cupPoints = (place: number) => POINTS[place - 1] ?? 0;
 
-export const OFFICE_ITEMS = [
+const OFFICE_ITEMS = [
     'Spark Stapler', 'Ricochet Puck', 'Mail Drone', 'Coffee Boost', 'Coffee Pack',
     'Bubble Wrap', 'Badge Lanyard', 'Glue Spill', 'Swivel Charge', 'Static Cloud',
 ] as const;

@@ -12,20 +12,19 @@ export const PASSAGE_WIDTH = 1.37;
 const INK = '#18222b';
 const STEEL = '#344c56';
 const SILVER = '#738b93';
-export function buildPassage(parent, kit, x, inward, lightMaterial) {
-    const colour = lightMaterial ? STEEL : '#4d3832';
+function buildPassage(parent, kit, x, lightMaterial) {
     const target = kit.box(parent, 0.027, 2.13, PASSAGE_WIDTH, '#05080d', {
         x, y: 1.065, z: PASSAGE_Z, outline: false, cast: false,
         material: new THREE.MeshBasicMaterial({ color: '#04070a' }),
     });
     for (const side of [-1, 1]) {
-        kit.box(parent, 0.11, 2.23, 0.055, colour, { x: x + inward * 0.03, y: 1.115, z: PASSAGE_Z + side * PASSAGE_WIDTH / 2 });
-        if (lightMaterial) kit.box(parent, 0.01, 1.34, 0.019, null, {
-            x: x + inward * 0.094, y: 1.18, z: PASSAGE_Z + side * PASSAGE_WIDTH / 2, material: lightMaterial, outline: false, cast: false,
+        kit.box(parent, 0.11, 2.23, 0.055, STEEL, { x: x - 0.03, y: 1.115, z: PASSAGE_Z + side * PASSAGE_WIDTH / 2 });
+        kit.box(parent, 0.01, 1.34, 0.019, null, {
+            x: x - 0.094, y: 1.18, z: PASSAGE_Z + side * PASSAGE_WIDTH / 2, material: lightMaterial, outline: false, cast: false,
         });
     }
-    kit.box(parent, 0.11, 0.12, PASSAGE_WIDTH + 0.055, colour, { x: x + inward * 0.03, y: 2.19, z: PASSAGE_Z });
-    kit.box(parent, 0.23, 0.025, PASSAGE_WIDTH, colour, { x: x + inward * 0.1, y: 0.014, z: PASSAGE_Z, outline: false });
+    kit.box(parent, 0.11, 0.12, PASSAGE_WIDTH + 0.055, STEEL, { x: x - 0.03, y: 2.19, z: PASSAGE_Z });
+    kit.box(parent, 0.23, 0.025, PASSAGE_WIDTH, STEEL, { x: x - 0.1, y: 0.014, z: PASSAGE_Z, outline: false });
     return target;
 }
 
@@ -114,7 +113,7 @@ export function buildAlienLab(kit, walls) {
             ry: wall.normal.x ? Math.PI / 2 : 0, material: CYAN, outline: false, cast: false,
         });
     }
-    const exit = buildPassage(root, kit, 4.484, -1, CYAN);
+    const exit = buildPassage(root, kit, 4.484, CYAN);
     const pod = new THREE.Group();
     pod.position.set(0.1, 0, -1.95);
     root.add(pod);

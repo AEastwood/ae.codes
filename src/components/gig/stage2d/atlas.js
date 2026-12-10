@@ -7,16 +7,16 @@ import { barPosition } from '../gigMaths';
   normalised atlas, whether it came from public/gig/character/atlas.json or the built-in stand-in.
 */
 
-export const ATLAS_VERSION = 1;
-export const LOOP_NAMES = ['Idle', 'Groove', 'Sing', 'Hype'];
+const ATLAS_VERSION = 1;
+const LOOP_NAMES = ['Idle', 'Groove', 'Sing', 'Hype'];
 export const DROP_NAME = 'DropJump';
 
 // Mouth openness below which the body's own closed mouth shows, and below which it's only slightly open
-export const MOUTH_SHUT = 0.12;
-export const MOUTH_SMALL = 0.45;
+const MOUTH_SHUT = 0.12;
+const MOUTH_SMALL = 0.45;
 // Vowel widths (from mouthAt) that count as a rounded "oo" or a stretched "ee"
-export const MOUTH_ROUND_WIDTH = 0.8;
-export const MOUTH_WIDE_WIDTH = 1.05;
+const MOUTH_ROUND_WIDTH = 0.8;
+const MOUTH_WIDE_WIDTH = 1.05;
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 const isTuple = (value, length) => Array.isArray(value) && value.length === length && value.every(isNumber);

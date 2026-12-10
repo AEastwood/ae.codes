@@ -1,4 +1,4 @@
-export const SPECTRUM_URL = `${import.meta.env.BASE_URL}data/feel-good-inc-spectrum.bin`;
+const SPECTRUM_URL = `${import.meta.env.BASE_URL}data/feel-good-inc-spectrum.bin`;
 // Pre-analysed spectrum: 30 frames a second, 32 log-spaced bands (40Hz-11kHz), one byte per band
 export const SPECTRUM_FPS = 30;
 export const SPECTRUM_BANDS = 32;

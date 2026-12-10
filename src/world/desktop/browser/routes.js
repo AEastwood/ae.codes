@@ -19,7 +19,7 @@ export function normalise(url) {
 const hostOf = (url) => normalise(url).split('/')[0];
 
 // The handle at the end of a profile URL
-export function handleOf(url) {
+function handleOf(url) {
     const parts = normalise(url).split('/').filter(Boolean);
     return parts.length > 1 ? parts[parts.length - 1] : '';
 }

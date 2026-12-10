@@ -11,12 +11,12 @@ export const BAR_SECONDS = BEAT_SECONDS * 4;
 export const BAR_START = FIRST_BEAT + (DOWNBEAT * BEAT_SECONDS);
 
 // Intensity (0-1) above which the band is going full tilt
-export const HYPE_INTENSITY = 0.82;
+const HYPE_INTENSITY = 0.82;
 // Intensity above which a sung part counts as a big chorus moment rather than a verse
 const HYPE_WHILE_SINGING = 0.9;
 const QUIET_INTENSITY = 0.4;
 // How long a crossfade between dance loops takes, in seconds
-export const CROSSFADE_SECONDS = 0.3;
+const CROSSFADE_SECONDS = 0.3;
 
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 

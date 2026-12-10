@@ -16,7 +16,7 @@
 */
 export const LEAD = 2.0;            // seconds a note takes to fall to the line
 export const COUNT_IN = 4;          // beats before the first bar
-export const WINDOWS = { perfect: 0.06, good: 0.13 };
+const WINDOWS = { perfect: 0.06, good: 0.13 };
 const POINTS = { perfect: 100, good: 50 };
 const BEATS_PER_BAR = 4;
 

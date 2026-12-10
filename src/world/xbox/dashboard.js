@@ -4,7 +4,7 @@ import { drawDog, drawMoor, roundRect, SANS } from './art';
 import { DOG, GROUND, HEIGHT, WIDTH } from './runner';
 import { ACHIEVEMENTS, ARCADE } from './arcade';
 
-export const GAMERTAG = 'doowtsae';
+const GAMERTAG = 'doowtsae';
 
 const panel = (title, lines) => ({ kind: 'panel', title, lines });
 
