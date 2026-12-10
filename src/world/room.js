@@ -1513,9 +1513,10 @@ function buildRaceHatch(root, kit) {
         rx: -Math.PI / 2, outline: false, cast: false, material: kit.toon('#ffffff', { map: floorTexture() }),
     });
     floor.name = 'floor';
-    kit.cylinder(root, radius, radius, 3.5, '#111020', {
+    const tunnel = kit.cylinder(root, radius, radius, 3.5, '#111020', {
         x, y: -1.75, z, material: kit.toon('#111020', { side: THREE.BackSide }), outline: false, cast: false,
     }, 48);
+    tunnel.visible = false;
     const leaves = [1, -1].map((side) => {
         const pivot = new THREE.Group();
         pivot.position.set(x + side * radius, 0, z);
@@ -1535,6 +1536,7 @@ function buildRaceHatch(root, kit) {
     return {
         contains(point) { return Math.hypot(point.x - x, point.z - z) <= radius - 0.32; },
         open(amount) {
+            tunnel.visible = amount > 0;
             leaves[0].rotation.z = amount * 1.3;
             leaves[1].rotation.z = -amount * 1.3;
         },
