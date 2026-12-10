@@ -27,6 +27,7 @@ export function buildLabEquipment(root, kit, walls, colliders) {
     let signal = false;
     let analysis = false;
     let logs = false;
+    let archiveDecoded = false;
     let deployed = false;
     let message = 'Lab online. Scan the specimen, tune the relay, and analyse a sample to unlock the archive.';
 
@@ -133,7 +134,8 @@ export function buildLabEquipment(root, kit, walls, colliders) {
                 return;
             }
             logs = !logs;
-            message = logs ? 'Recovered log 07: We thought the specimen was listening. The return signal started before we sent ours.' : 'Archive projection closed.';
+            archiveDecoded ||= logs;
+            message = logs ? 'Recovered log 07: The reply started before we transmitted. Release authorised. Check Engineering, Signal Control, and the Observatory.' : 'Archive projection closed.';
         }));
 
     const dock = machine('Survey rover dock', 0.10, 2.73, 1.18, 0.82, 0.25);
@@ -190,6 +192,8 @@ export function buildLabEquipment(root, kit, walls, colliders) {
         interactions,
         get active() { return active; },
         get alarm() { return alarm; },
+        get archiveDecoded() { return archiveDecoded; },
+        notify(text) { message = text; },
         scanSpecimen() {
             if (!active) {
                 message = 'Bio-scan unavailable. Restore reactor power first.';

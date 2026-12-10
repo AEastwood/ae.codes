@@ -266,7 +266,7 @@ function createKit(gradientMap) {
   Walls: each one is a slab that drops to a low stub whenever the camera is behind it (dollhouse
   style), taking whatever hangs on it along.
 */
-function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, bookshelfOpening = false } = {}) {
+function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, bookshelfOpening = false, leftOpening = bookshelfOpening ? PASSAGE_Z : null } = {}) {
     const defs = [
         { name: 'back', length: W + T * 2, pos: [0, 0, BACK - T / 2], ry: 0, normal: [0, 0, 1], point: [0, 0, BACK] },
         { name: 'front', length: W + T * 2, pos: [0, 0, D / 2 + T / 2], ry: 0, normal: [0, 0, -1], point: [0, 0, D / 2] },
@@ -284,11 +284,12 @@ function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, b
             kit.box(slab, max - min, 0.14, T + 0.04, trim, { x, y: 0.07, outline: false, cast: false });
         };
         const half = def.length / 2;
-        if (bookshelfOpening && def.name === 'left') {
-            const centre = -PASSAGE_Z;
-            const height = 2.08;
-            const left = centre - PASSAGE_WIDTH / 2;
-            const right = centre + PASSAGE_WIDTH / 2;
+        if (leftOpening !== null && def.name === 'left') {
+            const centre = -leftOpening;
+            const height = bookshelfOpening ? 2.08 : 2.3;
+            const halfOpening = bookshelfOpening ? PASSAGE_WIDTH / 2 : 0.90;
+            const left = centre - halfOpening;
+            const right = centre + halfOpening;
             const shape = new THREE.Shape([
                 new THREE.Vector2(-half, 0), new THREE.Vector2(left, 0),
                 new THREE.Vector2(left, height), new THREE.Vector2(right, height),

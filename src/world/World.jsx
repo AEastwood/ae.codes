@@ -219,14 +219,19 @@ export default function World() {
         >
             {labStatus && (
                 <aside className="pointer-events-none absolute left-3 top-3 z-10 max-w-[min(23rem,calc(100%-1.5rem))] rounded-lg border border-[#71efe2]/45 bg-[#101e29]/90 p-3 font-mono text-xs text-[#d2f9f4] sm:left-5 sm:top-5">
-                    <h2 className="mb-1 text-sm font-bold tracking-wide text-[#8ff8ec]">Containment Lab 07</h2>
+                    <h2 className="mb-1 text-sm font-bold tracking-wide text-[#8ff8ec]">{labStatus.sector}</h2>
                     <p className={labStatus.alarm ? 'text-[#ff9388]' : 'text-[#91c8c6]'}>
                         {labStatus.alarm ? 'DRILL ACTIVE' : labStatus.power ? 'REACTOR ONLINE' : 'EMERGENCY POWER'} · {labStatus.channel}
                     </p>
                     <p role="status" className="mt-2 leading-relaxed">{labStatus.message}</p>
-                    <p className="mt-2 text-[#91c8c6]">
-                        Scan {labStatus.scanned ? '✓' : '○'} · Signal {labStatus.signal ? '✓' : '○'} · Analysis {labStatus.analysed ? '✓' : '○'}
-                    </p>
+                    {labStatus.released ? <p className="mt-2 text-[#91c8c6]">{labStatus.transit ? 'Transit complete' : 'Containment open'} · Discoveries {labStatus.discoveries}</p> : <>
+                        <p className="mt-2 text-[#91c8c6]">
+                            Scan {labStatus.scanned ? '✓' : '○'} · Signal {labStatus.signal ? '✓' : '○'} · Analysis {labStatus.analysed ? '✓' : '○'} · Archive {labStatus.archive ? '✓' : '○'}
+                        </p>
+                        <p className="mt-1 text-[#91c8c6]">
+                            Coolant {labStatus.coolant ? '✓' : '○'} · Receiver {labStatus.receiver ? '✓' : '○'} · Orbit {labStatus.alignment ? '✓' : '○'}
+                        </p>
+                    </>}
                 </aside>
             )}
             {mode === 'sit' && raceAvailable && (

@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { disposeObject } from './toon';
 import { buildLabEquipment } from './labEquipment';
+import { createLabRelease } from './labRelease';
+import { buildLabWing, LAB_BOUNDS, LAB_LINK_Z, TRANSIT_END } from './labWing';
+import { createLabSound } from './labSound';
 
 export const PASSAGE_Z = -1.7;
 export const PASSAGE_WIDTH = 1.37;
@@ -55,6 +58,7 @@ function buildSpecimen(pod) {
     let disposed = false;
 
     return {
+        object: specimen,
         update(time) {
             if (!requested) {
                 requested = true;
@@ -98,8 +102,12 @@ export function buildAlienLab(kit, walls) {
             kit.box(root, 1.48, 0.006, 1.38, (Math.round(x + z) % 3 === 0) ? '#2c4148' : '#364a50', { x, z, outline: false, cast: false });
         }
     }
-    const structure = walls(root, kit, { wall: '#243943', trim: STEEL });
+    const structure = walls(root, kit, { wall: '#243943', trim: STEEL, leftOpening: LAB_LINK_Z });
     const equipment = buildLabEquipment(root, kit, structure, colliders);
+    const program = createLabRelease();
+    const sound = createLabSound();
+    const wing = buildLabWing(root, kit, colliders, program, equipment, sound);
+    for (const z of [-3.5, 3.5]) colliders.push({ minX: -4.51, maxX: 4.52, minZ: z - 0.08, maxZ: z + 0.08 });
     for (const wall of structure) {
         kit.box(wall.mounts, wall.name === 'back' || wall.name === 'front' ? 8.7 : 6.8, 0.019, 0.02, null, {
             x: wall.point.x + wall.normal.x * 0.025, y: 2.56, z: wall.point.z + wall.normal.z * 0.025,
@@ -110,7 +118,8 @@ export function buildAlienLab(kit, walls) {
     const pod = new THREE.Group();
     pod.position.set(0.1, 0, -1.95);
     root.add(pod);
-    colliders.push({ minX: -0.79, maxX: 0.99, minZ: -2.84, maxZ: -1.06 });
+    const podCollision = { minX: -0.79, maxX: 0.99, minZ: -2.84, maxZ: -1.06 };
+    colliders.push(podCollision);
     kit.cylinder(pod, 0.90, 0.94, 0.16, STEEL, { y: 0.08 }, 32);
     kit.cylinder(pod, 0.66, 0.72, 0.23, INK, { y: 0.245 }, 32);
     kit.cylinder(pod, 0.65, 0.65, 0.036, null, { y: 0.354, material: CYAN, outline: false }, 32);
@@ -120,12 +129,74 @@ export function buildAlienLab(kit, walls) {
         color: '#57afa9', transparent: true, opacity: 0.16, depthWrite: false,
         roughness: 0.22, metalness: 0.08, side: THREE.DoubleSide,
     });
-    kit.cylinder(pod, 0.63, 0.63, 1.92, null, { y: 1.316, material: glass, outline: false, cast: false }, 40);
+    const shutters = [-1, 1].map((side) => kit.part(pod,
+        new THREE.CylinderGeometry(0.63, 0.63, 1.92, 28, 1, true, side < 0 ? Math.PI : 0, Math.PI), null,
+        { y: 1.316, material: glass, outline: false, cast: false }));
     for (const side of [-1, 1]) {
         kit.cylinder(pod, 0.043, 0.043, 1.97, SILVER, { x: side * 0.544, y: 1.31, z: -0.31 }, 12);
         kit.box(pod, 0.025, 1.73, 0.013, null, { x: side * 0.545, y: 1.32, z: -0.263, material: CYAN, outline: false, cast: false });
     }
     const specimen = buildSpecimen(pod);
+    const route = [
+        [0.10, -1.95], [0.10, -0.60], [-0.83, 0.60], [-3.4, 1.42], [-6.2, 1.42],
+        [-6.2, 4.73], [-10.5, 4.94], [-10.9, 6.80], [-16.6, 6.80],
+        [-16.6, 4.7], [-19.2, 4.7], [TRANSIT_END.x, TRANSIT_END.z],
+    ].map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const journeyLength = route.slice(1).reduce((length, point, index) => length + point.distanceTo(route[index]), 0);
+    const direction = new THREE.Vector3();
+    const traveller = new THREE.Vector3();
+    let journey = 0;
+    let released = false;
+    let transit = false;
+    let sector = 'Containment Lab 07';
+    const releasePanel = kit.box(root, 0.79, 0.91, 0.58, STEEL, { x: 1.75, y: 0.455, z: -0.49 });
+    const releaseButton = kit.box(releasePanel, 0.38, 0.07, 0.22, null, { z: 0.105, y: 0.455, material: AMBER });
+    kit.part(releasePanel, new THREE.PlaneGeometry(0.70, 0.18), null, {
+        z: 0.297, y: 0.26, material: label('CRYO RELEASE', 'INTERLOCK CONTROL'), outline: false, cast: false,
+    });
+    colliders.push({ minX: 1.355, maxX: 2.145, minZ: -0.78, maxZ: -0.2 });
+    wing.interactions.push({
+        id: 'lab-release', lab: true, targets: [releaseButton, releasePanel],
+        standPoint: new THREE.Vector3(1.75, 0, 0.15), standYaw: Math.PI,
+        anchor: new THREE.Vector3(1.75, 1.31, -0.36), label: () => released ? 'Review specimen release' : 'Release Specimen 07',
+        act() { equipment.notify(program.release({ power: equipment.active, archive: equipment.archiveDecoded })); },
+    });
+    function guideSpecimen(dt, time) {
+        if (!released) return;
+        journey += dt;
+        const opening = THREE.MathUtils.smoothstep(journey, 0.2, 2.3);
+        shutters.forEach((pane, index) => {
+            pane.position.x = (index === 0 ? -1 : 1) * opening * 0.77;
+            pane.position.y = 1.316 + opening * 0.16;
+            pane.rotation.y = opening * (index === 0 ? -0.2 : 0.2);
+        });
+        if (journey < 2.3) return;
+        const walking = Math.min(journeyLength, (journey - 2.3) * 1.82);
+        let travelled = 0;
+        for (let index = 1; index < route.length; index += 1) {
+            const from = route[index - 1];
+            const to = route[index];
+            const length = to.distanceTo(from);
+            if (walking <= travelled + length || index === route.length - 1) {
+                const progress = THREE.MathUtils.clamp((walking - travelled) / length, 0, 1);
+                traveller.lerpVectors(from, to, progress);
+                direction.subVectors(to, from);
+                break;
+            }
+            travelled += length;
+        }
+        specimen.object.position.copy(traveller).sub(pod.position);
+        specimen.object.position.y = Math.max(0, 0.52 - walking * 0.52) + Math.abs(Math.sin(time * 7)) * 0.045;
+        specimen.object.rotation.set(0, Math.atan2(direction.x, direction.z), Math.sin(time * 7) * 0.028);
+        const dissolve = THREE.MathUtils.smoothstep((journey - 2.3) * 1.82, journeyLength - 0.20, journeyLength + 1.8);
+        specimen.object.scale.setScalar(1 - dissolve);
+        if (!transit && walking >= journeyLength) {
+            transit = true;
+            program.arrive();
+            sound.transit();
+            equipment.notify('Specimen 07 stepped through the gate. The vault is open. Check its last transmission.');
+        }
+    }
     const glow = new THREE.PointLight('#53f7da', 4.2, 4.6);
     glow.position.set(0, 1.88, 0.40);
     pod.add(glow);
@@ -179,25 +250,50 @@ export function buildAlienLab(kit, walls) {
     root.add(fill);
 
     return {
-        root, walls: structure, colliders, exit, dispose: specimen.dispose,
-        interactions: equipment.interactions, status: equipment.status,
+        root, walls: structure, bounds: LAB_BOUNDS, colliders, exit,
+        enableSound: sound.enable,
+        dispose() { specimen.dispose(); wing.dispose(); sound.dispose(); },
+        interactions: [...equipment.interactions, ...wing.interactions],
+        status() { return { ...equipment.status(), ...program.status(), archive: equipment.archiveDecoded, sector }; },
+        cutaway: wing.cutWalls,
         console: {
             id: 'cryo-console', lab: true, targets: [monitor, button],
             standPoint: new THREE.Vector3(-2.68, 0, -1.86), standYaw: Math.PI,
             anchor: new THREE.Vector3(-2.74, 1.71, -2.67), label: () => 'Scan specimen',
             act() { if (equipment.scanSpecimen()) scanAge = 0; },
         },
-        update(dt, time) {
+        update(dt, time, position) {
+            if (position) {
+                const { x, z } = position;
+                sector = x > -4.5 ? 'Containment Lab 07' : x > -8.15 ? 'West Annex' : x < -18 ? 'Transit Vault'
+                    : z < -2.36 ? 'Engineering' : z > 2.40 ? 'Observatory' : 'Signal Control';
+            }
             equipment.update(dt, time);
+            const state = program.status();
+            if (state.released && !released) {
+                released = true;
+                sound.release();
+                equipment.notify('The pod is opening. Follow Specimen 07 into the transit vault.');
+            }
             if (equipment.active) scanAge += dt;
-            const scanningNow = equipment.active && scanAge < 4;
+            const scanningNow = !released && equipment.active && scanAge < 4;
             scanner.visible = scanningNow;
             scanner.position.y = 0.41 + Math.sin(scanAge * Math.PI / 4) * 1.78;
             screen.visible = !scanningNow;
             scanScreen.visible = scanningNow;
             specimen.update(time);
+            guideSpecimen(dt, time);
+            wing.update(dt, time, state, journey);
+            if (released && journey >= 2.6 && colliders.includes(podCollision)) {
+                const at = colliders.indexOf(podCollision);
+                colliders.splice(at, 1, { minX: -0.71, maxX: 0.91, minZ: -2.77, maxZ: -1.13 });
+            }
             glow.color.set(equipment.alarm ? '#ff594d' : '#53f7da');
             glow.intensity = equipment.active ? 4.2 + Math.sin(time * 2.8) * 0.42 + (scanningNow ? 1.4 : 0) : 0.36;
+            if (released) {
+                glow.color.set('#b685ff');
+                glow.intensity = journey < 3 ? 7 + Math.sin(journey * 7) * 3 : 1.5;
+            }
             dust.forEach((particle, i) => { particle.position.y = 0.43 + ((time * (0.16 + i % 3 * 0.044) + i * 0.37) % 1.78); });
         },
     };
