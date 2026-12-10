@@ -286,6 +286,7 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
     let monitorPixels;
     let photography = false;
     const photoPreviews = new Map();
+    const sightSample = new THREE.Vector3();
     const debugPath = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#f0bd79', depthTest: false }));
     debugPath.frustumCulled = false;
     debugPath.visible = false;
@@ -527,7 +528,10 @@ export function createInvestigation({ onChange, onLeave, onRestart, sound, playe
         if (hidden || !source) return false;
         const dx = source.center.x - position.x, dz = source.center.z - position.y;
         const distance = Math.hypot(dx, dz);
-        return distance < 9 && dx * Math.sin(yaw) + dz * Math.cos(yaw) >= distance * 0.64
+        if (distance >= 9 || dx * Math.sin(yaw) + dz * Math.cos(yaw) < distance * 0.64) return false;
+        camera.updateMatrixWorld();
+        sightSample.set(source.center.x, house.elevation(source.center.z) + 1.35, source.center.z).project(camera);
+        return Math.abs(sightSample.x) <= 1 && Math.abs(sightSample.y) <= 1 && sightSample.z > -1 && sightSample.z < 1
             && visibleBetween(position.x, position.y, source.center.x, source.center.z, house.colliders);
     }
     function soundAt(kind, x, z) {

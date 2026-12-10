@@ -8,6 +8,7 @@ import { projectMonitor } from './desktop/monitorProjection';
 import { soundFor, STYLES } from './guitar/music';
 import { createGuitarSound } from './guitar/sound';
 import { createHauntingSound, createKnockSequence } from './hauntedDoor';
+import { createInvestigation } from './investigation';
 import { createGame } from './xbox/game';
 import { HEIGHT as TV_HEIGHT, WIDTH as TV_WIDTH } from './xbox/runner';
 import {
@@ -91,6 +92,7 @@ export async function createWorld({
     onAudioZones = () => {},
     onRace = () => {},
     onRaceAvailable = () => {},
+    onInvestigation = () => {},
     audioDebug = false,
     getDesktop = () => null,
 }) {
@@ -184,7 +186,9 @@ export async function createWorld({
     const knockOnDoor = createKnockSequence();
     const ghostSound = createHauntingSound();
     let knocking = null;
-    let encounter = null;
+    let hauntedDoorAge = 0;
+    let hauntedDoorOpen = false;
+    let investigation = null;
 
     let carriedRecord = null;
     let loadedRecord = null;
@@ -298,8 +302,8 @@ export async function createWorld({
     const withGuitar = () => mode === 'guitarfocus' || mode === 'guitar' || mode === 'guitarleave';
     function canUse(thing) {
         if (!thing || Boolean(thing.lab) !== inLab) return false;
+        if (thing === room.door && hauntedDoorOpen) return hauntedDoorAge >= 2.1;
         if (thing.kind === 'desk-height') return thing.height !== (manualDeskHeight ?? room.desk.height);
-        if (thing === room.door) return !room.door.haunting.sealed;
         if (thing === labEntrance) return room.bookshelf.open && !room.bookshelf.moving;
         if (thing === room.bookshelf) return !room.bookshelf.moving && (room.bookshelf.open || room.blind.lowered === 1);
         return true;
@@ -506,8 +510,11 @@ export async function createWorld({
             setMode('sit');
         } else if (thing === room.door) {
             releaseKeys();
-            knocking = { age: 0 };
-            setMode('knocking');
+            if (hauntedDoorOpen) enterInvestigation();
+            else {
+                knocking = { age: 0 };
+                setMode('knocking');
+            }
         } else if (thing.kind === 'tv') {
             view.shot = room.tv;
             setMode('tvfocus');
@@ -651,6 +658,11 @@ export async function createWorld({
 
     function onPointerDown(event) {
         if (event.button !== 0 && event.pointerType === 'mouse') return;
+        if (mode === 'investigation') {
+            canvas.setPointerCapture?.(event.pointerId);
+            investigation?.pointer(event);
+            return;
+        }
         if (mode === 'turntable') {
             aim(event);
             const control = turntableControlAtPointer();
@@ -671,6 +683,10 @@ export async function createWorld({
     }
 
     function onPointerMove(event) {
+        if (mode === 'investigation') {
+            investigation?.pointer(event);
+            return;
+        }
         if (mode === 'turntable') {
             if (turntableDrag?.id === event.pointerId && turntableDrag.control.name === 'volume') {
                 vinylSound.volume = turntableDrag.volume + (turntableDrag.y - event.clientY) / 145;
@@ -703,6 +719,10 @@ export async function createWorld({
     }
 
     function onPointerUp(event) {
+        if (mode === 'investigation') {
+            investigation?.pointer(event);
+            return;
+        }
         if (turntableDrag?.id === event.pointerId) {
             const { name } = turntableDrag.control;
             turntableDrag = null;
@@ -749,6 +769,11 @@ export async function createWorld({
     }
 
     function onWheel(event) {
+        if (mode === 'investigation') {
+            event.preventDefault();
+            if (event.deltaY) investigation?.cycle(Math.sign(event.deltaY));
+            return;
+        }
         if (mode === 'turntable') {
             aim(event);
             if (turntableControlAtPointer()?.name === 'volume') {
@@ -763,6 +788,10 @@ export async function createWorld({
     }
 
     function onKeyDown(event) {
+        if (mode === 'investigation') {
+            if (investigation?.key(event, true)) event.preventDefault();
+            return;
+        }
         if (mode === 'chairrace') {
             if (event.code === 'Escape') leaveRace();
             else if (RACE_KEYS[event.code]) race?.input(RACE_KEYS[event.code], true);
@@ -830,6 +859,7 @@ export async function createWorld({
     }
 
     function onKeyUp(event) {
+        if (mode === 'investigation') investigation?.key(event, false);
         if (RACE_KEYS[event.code]) race?.input(RACE_KEYS[event.code], false);
         if (PAD[event.code]) game.release(PAD[event.code]);
         const name = KEYS[event.code];
@@ -842,6 +872,7 @@ export async function createWorld({
         Object.keys(held).forEach((name) => { held[name] = false; });
         game.releaseAll();
         race?.clearInput();
+        investigation?.clearInput();
         saveChairYaw();
         saveChairPosition();
     };
@@ -1202,13 +1233,9 @@ export async function createWorld({
             if (!recordCue) sleeve.position.y = 1.04 - sitting * 0.34;
             sleeve.visible = !playing && !pressing && !deskHands;
         }
-        const age = encounter?.hunt ? encounter.age : 0;
-        const buckle = THREE.MathUtils.smoothstep(age, 2.41, 2.65) * (1 - THREE.MathUtils.smoothstep(age, 2.77, 3.12));
-        const recovery = THREE.MathUtils.smoothstep(age, 4.64, 5.32) * (1 - THREE.MathUtils.smoothstep(age, 5.32, 6.04));
-        const onSide = THREE.MathUtils.smoothstep(age, 2.77, 3.12) * (1 - THREE.MathUtils.smoothstep(age, 4.64, 5.32));
         keyTap = Math.max(0, keyTap - dt * 11);
         if (deskHands) room.desk.moveMouse(mouseTravel.x, mouseTravel.y);
-        const bodyLower = Math.max(sitting, pressing?.crouch ?? 0, buckle * 0.8 + onSide * 0.16 + recovery * 0.75);
+        const bodyLower = Math.max(sitting, pressing?.crouch ?? 0);
         player.update(dt, direction ? me.speed : 0, bodyLower, playing, pressing, sleeve?.visible ? sleeve : null, deskHands, keyTap);
     }
 
@@ -1225,75 +1252,40 @@ export async function createWorld({
         if (knocking.age >= DOOR_KNOCK_SECONDS) {
             knocking = null;
             const event = knockOnDoor();
-            if (event === 'knock') setMode('explore');
-            else {
-                encounter = { hunt: event === 'hunt', age: 0, respawned: false };
-                ghostSound.play(event);
-                setMode('haunted');
+            if (event === 'contract') {
+                hauntedDoorOpen = true;
+                hauntedDoorAge = 0;
+                ghostSound.play('creak');
             }
+            setMode('explore');
         }
         return { target: room.door.knuckle, weight };
     }
 
-    function updateHaunting(dt) {
-        if (!encounter) return;
-        const cue = encounter;
-        cue.age += dt;
-        const { age, hunt } = cue;
-        const ramp = (from, to) => easeInOutCubic(THREE.MathUtils.clamp((age - from) / (to - from), 0, 1));
-        const darkness = ramp(0.12, 0.53) * (1 - ramp(hunt ? 3.4 : 2.35, hunt ? 3.75 : 3.05));
-        const cut = hunt ? ramp(2.76, 3.02) * (1 - ramp(3.55, 4.08)) : 0;
-        const snap = hunt ? ramp(2.32, 2.43) : 0;
-        if (hunt && snap > 0 && !cue.snapped) {
-            cue.snapped = true;
-            ghostSound.play('snap');
-        }
-        if (hunt && age >= 3.15 && !cue.respawned) {
-            cue.respawned = true;
-            me.position.copy(spawn);
-            me.yaw = 0.7;
-            view.target.set(spawn.x, 1.15, spawn.z);
-            room.door.haunting.unlock();
-        }
-        if (hunt && age >= 4.04 && age < 5.05) setMode('hauntwake');
-        if (mode === 'hauntwake' && age >= 5.05) setMode('haunted');
-        if (hunt) {
-            const fall = ramp(2.49, 3.00);
-            const sitUp = ramp(4.64, 5.32);
-            const stand = ramp(5.32, 6.06);
-            const side = fall * (1 - sitUp);
-            player.object.rotateZ(1.57 * side);
-            player.object.rotateX(0.40 * sitUp * (1 - stand));
-            player.object.position.x -= side * 0.33;
-            player.object.position.z -= fall * (1 - stand) * 0.16;
-            if (cue.respawned) {
-                player.twistNeck?.(Math.sin(age * 6) * 0.17 * ramp(3.7, 4.35) * (1 - sitUp));
-            } else {
-                player.twistNeck?.(snap * (1 - fall * 0.75));
-                player.braceForImpact?.(ramp(2.09, 2.25) * (1 - ramp(2.45, 2.67)));
-            }
-            player.settleOnFloor?.(ramp(2.46, 2.76) * (1 - stand));
-            cue.wakeBlend = cue.respawned ? 1 - ramp(5.67, 6.22) : 0;
-        }
-        ambient.intensity = 1.5 - darkness * 1.25;
-        key.intensity = 1.7 * (1 - darkness);
-        canvas.style.filter = `brightness(${(1 - darkness * 0.49) * (1 - cut)})`;
-        const threat = hunt ? ramp(1.62, 2.45) : 0;
-        const peek = ramp(0.85, 1.38) * (1 - ramp(hunt ? 1.48 : 1.85, hunt ? 1.92 : 2.37));
-        const doorOpening = hunt
-            ? ramp(0.68, 1.59) * (1 - ramp(2.98, 3.16))
-            : 0.31 * ramp(0.56, 1.02) * (1 - ramp(2.16, 2.68));
-        room.door.open(doorOpening);
-        const apparition = hunt ? ramp(0.82, 1.2) * (1 - ramp(2.93, 3.17)) : peek;
-        room.door.haunting.show(apparition, threat * 1.12, age, peek);
-        cue.cameraBlend = cue.respawned ? 0 : ramp(0, 0.65) * (hunt ? 1 : 1 - ramp(2.36, 3.16));
-        cue.impact = hunt && !cue.respawned ? ramp(2.05, 2.4) : 0;
-        cue.recoil = hunt && !cue.respawned ? ramp(2.32, 2.45) * (1 - ramp(2.59, 2.87)) : 0;
-        if (age >= (hunt ? 6.23 : 3.2)) {
-            canvas.style.filter = '';
-            encounter = null;
-            setMode('explore');
-        }
+    function enterInvestigation(select = false) {
+        releaseKeys();
+        vinylSound.update(true);
+        investigation = createInvestigation({
+            onChange: onInvestigation,
+            sound: ghostSound,
+            player,
+            onRestart(result) {
+                if (result.correct) room.door.haunting.unlock();
+                investigation?.dispose();
+                enterInvestigation(true);
+            },
+            onLeave(result) {
+                if (result?.correct) room.door.haunting.unlock();
+                hauntedDoorOpen = false;
+                room.door.open(0, 0);
+                investigation?.dispose();
+                investigation = null;
+                onInvestigation(null);
+                setMode('explore');
+            },
+        });
+        onInvestigation({ phase: select ? 'select' : 'hallway' });
+        setMode('investigation');
     }
 
     function moveCamera(dt) {
@@ -1326,21 +1318,7 @@ export async function createWorld({
         const t = easeInOutCubic(view.focus);
         camera.position.lerpVectors(followPosition, shotPosition, t);
         look.lerpVectors(view.target, shot.centre, t);
-        if (encounter) {
-            camera.position.lerp(room.door.cameraPosition, encounter.cameraBlend);
-            look.lerp(room.door.anchor, encounter.cameraBlend);
-            if (encounter.impact) {
-                camera.position.lerp(shotPosition.set(me.position.x + 0.68, 1.59, me.position.z - 0.94), encounter.impact);
-                look.lerp(followTarget.set(me.position.x, 1.57 + encounter.recoil * 0.53, me.position.z + 0.02), encounter.impact);
-            }
-            if (encounter.wakeBlend) {
-                const rise = THREE.MathUtils.smoothstep(encounter.age, 4.64, 6.06);
-                camera.position.lerp(shotPosition.set(spawn.x - 1.8, 2.05, spawn.z - 1.6), encounter.wakeBlend);
-                look.lerp(followTarget.set(spawn.x - 0.69 * (1 - rise), 0.39 + rise * 0.74, spawn.z + 0.34 * (1 - rise)), encounter.wakeBlend);
-            }
-        }
         camera.lookAt(look);
-        if (encounter?.recoil) camera.rotateZ(-encounter.recoil * 0.19);
         // The renderer only refreshes this when it draws; the prompt and the desk overlay are placed from it
         // before that, so without this they trail the camera by a frame and swim whenever it moves
         camera.updateMatrixWorld();
@@ -1422,6 +1400,11 @@ export async function createWorld({
         const now = performance.now();
         const dt = Math.min((now - last) / 1000, 0.05);
         last = now;
+        if (mode === 'investigation') {
+            investigation?.step(dt);
+            investigation?.render(renderer, camera.aspect);
+            return;
+        }
         if (mode === 'chairrace') {
             if (race) {
                 race.step(dt);
@@ -1447,10 +1430,13 @@ export async function createWorld({
             player.object.position.y = room.chair.object.position.y;
             if (hatchAge >= 1.05) setMode('chairrace');
         }
-        updateHaunting(dt);
         moveCamera(dt);
         updateWalls(inLab ? room.lab.walls : room.walls, camera.position, dt);
         room.bookshelf.update(dt);
+        if (hauntedDoorOpen) {
+            hauntedDoorAge += dt;
+            room.door.open(easeInOutCubic(Math.min(hauntedDoorAge / 2.1, 1)), hauntedDoorAge);
+        }
         if (inLab) room.lab.update(dt, now / 1000);
         room.blind.update(dt);
         room.updateClock();
@@ -1476,6 +1462,7 @@ export async function createWorld({
 
     return {
         interact: () => interact(),
+        investigationControl(action, ...args) { investigation?.[action]?.(...args); },
         enterRace, startRace, showRaceCircuits, leaveRace,
         raceInput: (action, down) => race?.input(action, down),
         backXbox,
@@ -1508,13 +1495,13 @@ export async function createWorld({
             window.removeEventListener('pagehide', saveChairPosition);
             saveChairYaw();
             saveChairPosition();
+            investigation?.dispose();
             player.dispose();
             screen.dispose();
             game.dispose();
             race?.dispose();
             guitarSound.dispose();
             ghostSound.dispose();
-            room.door.haunting.dispose();
             room.lab.dispose();
             playback.dispose();
             vinylSound.dispose();

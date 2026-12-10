@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import socials from '../data/socials.json';
 import ChairRacePanel from './ChairRacePanel';
+import InvestigationPanel from './InvestigationPanel';
 import Desktop from './desktop/Desktop';
 import GuitarPanel from './guitar/GuitarPanel';
 import { DESIGN, DESKTOP_WALLPAPER } from './desktop/windows';
@@ -53,6 +54,7 @@ export default function World() {
     const [audioZones, setAudioZones] = useState(false);
     const [race, setRace] = useState(null);
     const [raceAvailable, setRaceAvailable] = useState(false);
+    const [investigation, setInvestigation] = useState(null);
     const [compact, setCompact] = useState(isCompact);
     const [touch] = useState(isCoarsePointer);
     // The guitar: notes or chords, and the last key played (a fresh object each time, to light it up)
@@ -66,6 +68,7 @@ export default function World() {
     const pluck = useCallback((key) => engineRef.current?.pluck(key), []);
     const setGuitarStyle = useCallback((style, chartSounds) => engineRef.current?.setGuitarStyle(style, chartSounds), []);
     const drum = useCallback((kind) => engineRef.current?.drum(kind), []);
+    const investigationControl = useCallback((action, ...args) => engineRef.current?.investigationControl(action, ...args), []);
 
     useEffect(() => {
         const onResize = () => setCompact(isCompact());
@@ -94,6 +97,7 @@ export default function World() {
                 onAudioZones: (shown) => !cancelled && setAudioZones(shown),
                 onRace: (snapshot) => !cancelled && setRace(snapshot),
                 onRaceAvailable: (available) => !cancelled && setRaceAvailable(available),
+                onInvestigation: (snapshot) => !cancelled && setInvestigation(snapshot),
                 audioDebug: localAudioDebug(),
                 getDesktop: () => desktopRef.current,
                 onGuitar: ({ style, key, time }) => {
@@ -228,10 +232,8 @@ export default function World() {
 
             <h1 className="sr-only">Adam Eastwood</h1>
 
-            {mode === 'hauntwake' && (
-                <p role="status" className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 rounded-md bg-black/75 px-4 py-2 text-sm text-white">
-                    What the fuck…?
-                </p>
+            {mode === 'investigation' && (
+                <InvestigationPanel snapshot={investigation} touch={touch} dispatch={investigationControl} />
             )}
 
             <button

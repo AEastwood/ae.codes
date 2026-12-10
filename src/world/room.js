@@ -1421,7 +1421,7 @@ function buildPlant(root, kit, x, z, scale = 1) {
 function buildDoor(mounts, kit) {
     const dx = -2.6;
     const z = D / 2 - 0.02;
-    kit.box(mounts, 0.95, 2.1, 0.02, null, {
+    const opening = kit.box(mounts, 0.95, 2.1, 0.02, null, {
         x: dx, y: 1.05, z, material: new THREE.MeshBasicMaterial({ color: '#04090d' }), outline: false, cast: false,
     });
     const hinge = new THREE.Group();
@@ -1431,16 +1431,25 @@ function buildDoor(mounts, kit) {
     kit.box(mounts, 1.1, 0.08, 0.1, COLOURS.rugEdge, { x: dx, y: 2.14, z });
     for (const side of [-1, 1]) kit.box(mounts, 0.08, 2.18, 0.1, COLOURS.rugEdge, { x: dx + side * 0.515, y: 1.09, z });
     const knob = kit.sphere(hinge, 0.035, '#f2c94c', { x: 0.835, y: 1, z: -0.04 });
-    const haunting = buildHaunting(mounts, dx, z, panel);
+    const haunting = buildHaunting(mounts, dx, z);
+    const spill = new THREE.PointLight('#84d2b4', 0, 4.2, 2);
+    spill.position.set(dx, 0.58, z - 0.21);
+    mounts.add(spill);
+    const darkness = new THREE.Color('#04090d');
+    const glow = new THREE.Color('#327b69');
     return {
-        id: 'door', targets: [panel, knob], label: () => 'Knock on door',
+        id: 'door', targets: [panel, knob, opening], label: () => Math.abs(hinge.rotation.y) > 1 ? 'Enter hallway' : 'Knock on door',
         standPoint: new THREE.Vector3(dx, 0, z - 0.57),
         standYaw: 0,
         anchor: new THREE.Vector3(dx, 1.45, z - 0.08),
         knuckle: new THREE.Vector3(dx + 0.17, 1.38, z - 0.11),
-        cameraPosition: new THREE.Vector3(dx + 1.59, 1.65, z - 2.56),
         haunting,
-        open(amount) { hinge.rotation.y = amount * 1.37; },
+        open(amount, time) {
+            hinge.rotation.y = 1.43 * amount;
+            const flicker = 0.87 + 0.08 * Math.sin(time * 7) + 0.05 * Math.sin(time * 21);
+            spill.intensity = 6 * amount * flicker;
+            opening.material.color.copy(darkness).lerp(glow, amount * flicker);
+        },
     };
 }
 

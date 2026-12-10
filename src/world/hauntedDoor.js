@@ -1,18 +1,14 @@
 import * as THREE from 'three';
-import { buildGhostModel } from './ghostModel';
 
 const TROPHY_KEY = 'ae.codes:door-evidence';
 
 export function createKnockSequence() {
     let count = 0;
-    let seen = false;
     return () => {
         count += 1;
         if (count < 3) return 'knock';
         count = 0;
-        const result = seen ? 'hunt' : 'sighting';
-        seen = !seen;
-        return result;
+        return 'contract';
     };
 }
 
@@ -142,68 +138,19 @@ function evidenceTexture() {
     });
 }
 
-function crimeSceneTape(doorPanel) {
-    const tape = new THREE.Group();
-    tape.name = 'Crime scene tape';
-    tape.position.set(0, 0.13, -doorPanel.geometry.parameters.depth / 2 - 0.005);
-    const map = texture(1024, 64, (ctx) => {
-        ctx.fillStyle = '#f4c62c';
-        ctx.fillRect(0, 0, 1024, 64);
-        ctx.fillStyle = '#242017';
-        ctx.fillRect(0, 3, 1024, 4);
-        ctx.fillRect(0, 57, 1024, 4);
-        ctx.font = '900 27px sans-serif';
-        for (let start = 9; start < 1024; start += 342) {
-            ctx.fillText('CRIME SCENE • DO NOT CROSS', start, 42, 326);
-        }
-    });
-    const material = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide });
-    const strip = new THREE.PlaneGeometry(0.955, 0.075);
-    for (const [angle, height, offset] of [[0.38, 0.09, 0], [-0.29, 0.025, -0.002]]) {
-        const band = new THREE.Mesh(strip, material);
-        band.position.set(0, height, offset);
-        band.rotation.set(0, Math.PI, angle);
-        tape.add(band);
-    }
-    return tape;
-}
-
-export function buildHaunting(mounts, x, z, doorPanel) {
-    const ghost = buildGhostModel();
-    ghost.root.visible = false;
-    mounts.add(ghost.root);
-    const rim = new THREE.PointLight('#b7cbd2', 0, 1.55, 2);
-    mounts.add(rim);
+export function buildHaunting(mounts, x, z) {
     const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.57, 0.78), new THREE.MeshBasicMaterial({ map: evidenceTexture() }));
     poster.position.set(x + 0.96, 1.61, z - 0.015);
     poster.rotation.y = Math.PI;
     try { poster.visible = localStorage.getItem(TROPHY_KEY) === '1'; } catch { poster.visible = false; }
     mounts.add(poster);
-    const tape = crimeSceneTape(doorPanel);
-    tape.visible = poster.visible;
-    doorPanel.add(tape);
     return {
-        show(strength, advance, age, peek = 0) {
-            ghost.pose(strength, peek, advance);
-            ghost.root.rotation.y = Math.PI - 0.40 - Math.min(advance, 1.7) * 0.17;
-            ghost.root.position.set(
-                x + peek * 0.13 + Math.min(advance, 1) * 0.09,
-                Math.sin(advance * 24) * 0.018,
-                z - 0.19 - advance + peek * 0.058 - Math.min(advance * 2, 1) * 0.06,
-            );
-            rim.position.set(ghost.root.position.x + 0.38, 1.83, ghost.root.position.z - 0.43);
-            rim.intensity = strength * (0.8 + Math.sin(age * 4) * 0.1);
-        },
         unlock() {
             poster.visible = true;
-            tape.visible = true;
             try { localStorage.setItem(TROPHY_KEY, '1'); } catch { /* The poster stays up for this visit. */ }
         },
-        get sealed() { return poster.visible; },
-        dispose: ghost.dispose,
     };
 }
-
 export function createHauntingSound() {
     let audio;
     return {
@@ -213,13 +160,65 @@ export function createHauntingSound() {
                 if (audio.state === 'suspended') void audio.resume().catch(() => {});
             } catch { /* Gameplay also works with silent audio. */ }
         },
-        play(kind) {
+        play(kind, spatial) {
             if (audio?.state !== 'running') return;
             const now = audio.currentTime;
-            const knock = kind === 'knock';
+            let destination = audio.destination;
+            if (spatial) {
+                const filter = audio.createBiquadFilter();
+                filter.frequency.value = spatial.blocked ? 520 : 9500;
+                const pan = audio.createStereoPanner?.();
+                const gain = audio.createGain();
+                gain.gain.value = 1 / (1 + spatial.distance * 0.27);
+                if (pan) {
+                    pan.pan.value = spatial.pan;
+                    filter.connect(pan).connect(gain);
+                } else filter.connect(gain);
+                gain.connect(audio.destination);
+                destination = filter;
+            }
+            const noise = { step: [0.10, 140, 0.10], static: [0.34, 1380, 0.038], whisper: [0.58, 780, 0.052] }[kind];
+            if (noise) {
+                const [duration, frequency, level] = noise;
+                const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * duration), audio.sampleRate);
+                const samples = buffer.getChannelData(0);
+                let seed = 13091229;
+                for (let i = 0; i < samples.length; i += 1) {
+                    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+                    samples[i] = (seed / 2147483648 - 1) * Math.sin(Math.PI * i / samples.length) ** 2;
+                }
+                const source = audio.createBufferSource();
+                source.buffer = buffer;
+                const filter = audio.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = frequency;
+                filter.Q.value = kind === 'whisper' ? 3.4 : 0.8;
+                const gain = audio.createGain();
+                gain.gain.value = level;
+                source.connect(filter).connect(gain).connect(destination);
+                source.start(now);
+                return;
+            }
+            if (kind === 'creak') {
+                for (const [index, frequency] of [48, 96, 151].entries()) {
+                    const tone = audio.createOscillator();
+                    const gain = audio.createGain();
+                    const lowpass = audio.createBiquadFilter();
+                    lowpass.frequency.value = 390;
+                    tone.type = 'sawtooth';
+                    tone.frequency.setValueCurveAtTime([frequency, frequency * 0.78, frequency * 1.27, frequency * 0.62], now, 2);
+                    gain.gain.setValueCurveAtTime([0, 0.027, 0.007, 0.041, 0.013, 0.024, 0], now, 2);
+                    tone.connect(lowpass).connect(gain).connect(destination);
+                    tone.detune.value = index * 17;
+                    tone.start(now);
+                    tone.stop(now + 2);
+                }
+                return;
+            }
+            const knock = kind === 'knock' || kind === 'heartbeat';
             const snap = kind === 'snap';
             const length = snap ? 0.095 : knock ? 0.18 : kind === 'hunt' ? 1.4 : 0.85;
-            for (const frequency of snap ? [285, 640, 1110] : knock ? [87, 154, 236] : [43, 46, 98]) {
+            for (const frequency of snap ? [285, 640, 1110] : kind === 'heartbeat' ? [39, 61] : knock ? [87, 154, 236] : [43, 46, 98]) {
                 const tone = audio.createOscillator();
                 const gain = audio.createGain();
                 tone.type = snap ? 'square' : knock ? 'triangle' : 'sawtooth';
@@ -228,7 +227,7 @@ export function createHauntingSound() {
                 gain.gain.setValueAtTime(0.001, now);
                 gain.gain.exponentialRampToValueAtTime(snap ? 0.045 : knock ? 0.13 : 0.027, now + (snap || knock ? 0.008 : 0.19));
                 gain.gain.exponentialRampToValueAtTime(0.001, now + length);
-                tone.connect(gain).connect(audio.destination);
+                tone.connect(gain).connect(destination);
                 tone.start(now);
                 tone.stop(now + length);
             }
