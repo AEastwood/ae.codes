@@ -54,6 +54,7 @@ export default function World() {
     const [audioZones, setAudioZones] = useState(false);
     const [race, setRace] = useState(null);
     const [raceAvailable, setRaceAvailable] = useState(false);
+    const [labStatus, setLabStatus] = useState(null);
     const [investigation, setInvestigation] = useState(null);
     const [compact, setCompact] = useState(isCompact);
     const [touch] = useState(isCoarsePointer);
@@ -97,6 +98,7 @@ export default function World() {
                 onAudioZones: (shown) => !cancelled && setAudioZones(shown),
                 onRace: (snapshot) => !cancelled && setRace(snapshot),
                 onRaceAvailable: (available) => !cancelled && setRaceAvailable(available),
+                onLabStatus: (snapshot) => !cancelled && setLabStatus(snapshot),
                 onInvestigation: (snapshot) => !cancelled && setInvestigation(snapshot),
                 audioDebug: localAudioDebug(),
                 getDesktop: () => desktopRef.current,
@@ -215,6 +217,18 @@ export default function World() {
             ref={containerRef}
             className="relative h-screen w-screen overflow-hidden bg-[#0d0f1a] text-gray-100 select-none"
         >
+            {labStatus && (
+                <aside className="pointer-events-none absolute left-3 top-3 z-10 max-w-[min(23rem,calc(100%-1.5rem))] rounded-lg border border-[#71efe2]/45 bg-[#101e29]/90 p-3 font-mono text-xs text-[#d2f9f4] sm:left-5 sm:top-5">
+                    <h2 className="mb-1 text-sm font-bold tracking-wide text-[#8ff8ec]">Containment Lab 07</h2>
+                    <p className={labStatus.alarm ? 'text-[#ff9388]' : 'text-[#91c8c6]'}>
+                        {labStatus.alarm ? 'DRILL ACTIVE' : labStatus.power ? 'REACTOR ONLINE' : 'EMERGENCY POWER'} · {labStatus.channel}
+                    </p>
+                    <p role="status" className="mt-2 leading-relaxed">{labStatus.message}</p>
+                    <p className="mt-2 text-[#91c8c6]">
+                        Scan {labStatus.scanned ? '✓' : '○'} · Signal {labStatus.signal ? '✓' : '○'} · Analysis {labStatus.analysed ? '✓' : '○'}
+                    </p>
+                </aside>
+            )}
             {mode === 'sit' && raceAvailable && (
                 <button type="button"
                     className="absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-full border border-[#73f3df]/70 bg-[#121627]/90 px-4 py-2 font-mono text-xs text-white"

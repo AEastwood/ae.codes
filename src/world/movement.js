@@ -123,3 +123,48 @@ export function fitDistance(width, height, verticalFovDeg, aspect, margin = 1.06
     const forWidth = width / 2 / (tan * aspect);
     return Math.max(forHeight, forWidth) * margin;
 }
+
+// Routes a walking circle around rectangular fixtures using their padded corners.
+export function walkAroundFixtures(start, end, boxes, bounds, radius = PLAYER_RADIUS) {
+    const inside = (point) => point.x >= bounds.minX + radius && point.x <= bounds.maxX - radius
+        && point.z >= bounds.minZ + radius && point.z <= bounds.maxZ - radius
+        && boxes.every((box) => distanceToBox(point, box) >= radius);
+    const visible = (from, to) => {
+        const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.065));
+        for (let step = 1; step <= steps; step += 1) {
+            const t = step / steps;
+            if (!inside({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t })) return false;
+        }
+        return true;
+    };
+    if (visible(start, end)) return [];
+    const margin = radius + 0.07;
+    const corners = boxes.flatMap((box) => [box.minX - margin, box.maxX + margin].flatMap((x) =>
+        [box.minZ - margin, box.maxZ + margin].map((z) => ({ x, z })),
+    )).filter(inside);
+    const points = [start, end, ...corners];
+    const distances = points.map(() => Infinity);
+    const parent = points.map(() => -1);
+    const visited = new Set();
+    distances[0] = 0;
+    while (!visited.has(1)) {
+        let closest = -1;
+        for (let index = 0; index < points.length; index += 1) {
+            if (!visited.has(index) && Number.isFinite(distances[index])
+                && (closest < 0 || distances[index] < distances[closest])) closest = index;
+        }
+        if (closest < 0) return [];
+        visited.add(closest);
+        for (let next = 1; next < points.length; next += 1) {
+            const from = points[closest];
+            const to = points[next];
+            const cost = distances[closest] + Math.hypot(to.x - from.x, to.z - from.z);
+            if (visited.has(next) || cost >= distances[next] || !visible(from, to)) continue;
+            distances[next] = cost;
+            parent[next] = closest;
+        }
+    }
+    const route = [];
+    for (let index = parent[1]; index > 0; index = parent[index]) route.unshift(points[index]);
+    return route;
+}

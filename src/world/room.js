@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import demonDaysPoster from '../assets/gorillaz-demon-days.png';
 import manchesterWindow from '../assets/manchester-apartment-view.webp';
-import { buildAlienLab, buildPassage, PASSAGE_Z } from './alienLab';
+import { buildAlienLab, PASSAGE_WIDTH, PASSAGE_Z } from './alienLab';
 import { buildPurpleGuitar } from './guitar/instrument';
 import { buildHaunting } from './hauntedDoor';
 import { distanceToBox, PLAYER_RADIUS } from './movement';
@@ -266,7 +266,7 @@ function createKit(gradientMap) {
   Walls: each one is a slab that drops to a low stub whenever the camera is behind it (dollhouse
   style), taking whatever hangs on it along.
 */
-function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim } = {}) {
+function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim, bookshelfOpening = false } = {}) {
     const defs = [
         { name: 'back', length: W + T * 2, pos: [0, 0, BACK - T / 2], ry: 0, normal: [0, 0, 1], point: [0, 0, BACK] },
         { name: 'front', length: W + T * 2, pos: [0, 0, D / 2 + T / 2], ry: 0, normal: [0, 0, -1], point: [0, 0, D / 2] },
@@ -274,14 +274,36 @@ function buildWalls(root, kit, { wall = COLOURS.wall, trim = COLOURS.wallTrim } 
         { name: 'right', length: D, pos: [W / 2 + T / 2, 0, 0], ry: Math.PI / 2, normal: [-1, 0, 0], point: [W / 2, 0, 0] },
     ];
     return defs.map((def) => {
-        const slabGeometry = new THREE.BoxGeometry(def.length, H, T);
-        slabGeometry.translate(0, H / 2, 0);
-        const slab = kit.part(root, slabGeometry, wall, {
-            x: def.pos[0], z: def.pos[2], ry: def.ry, cast: false, material: new THREE.MeshLambertMaterial({ color: wall }),
-        });
-        const skirtingGeometry = new THREE.BoxGeometry(def.length, 0.14, T + 0.04);
-        skirtingGeometry.translate(0, 0.07, 0);
-        kit.part(slab, skirtingGeometry, trim, { outline: false, cast: false });
+        const slab = new THREE.Group();
+        slab.position.set(...def.pos);
+        slab.rotation.y = def.ry;
+        root.add(slab);
+        const wallMaterial = new THREE.MeshLambertMaterial({ color: wall });
+        const skirtingSection = (min, max) => {
+            const x = (min + max) / 2;
+            kit.box(slab, max - min, 0.14, T + 0.04, trim, { x, y: 0.07, outline: false, cast: false });
+        };
+        const half = def.length / 2;
+        if (bookshelfOpening && def.name === 'left') {
+            const centre = -PASSAGE_Z;
+            const height = 2.08;
+            const left = centre - PASSAGE_WIDTH / 2;
+            const right = centre + PASSAGE_WIDTH / 2;
+            const shape = new THREE.Shape([
+                new THREE.Vector2(-half, 0), new THREE.Vector2(left, 0),
+                new THREE.Vector2(left, height), new THREE.Vector2(right, height),
+                new THREE.Vector2(right, 0), new THREE.Vector2(half, 0),
+                new THREE.Vector2(half, H), new THREE.Vector2(-half, H),
+            ]);
+            const geometry = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false });
+            geometry.translate(0, 0, -T / 2);
+            kit.part(slab, geometry, wall, { outline: false, cast: false, material: wallMaterial });
+            skirtingSection(-half, left);
+            skirtingSection(right, half);
+        } else {
+            kit.box(slab, def.length, H, T, wall, { y: H / 2, cast: false, material: wallMaterial });
+            skirtingSection(-half, half);
+        }
         const capGeometry = new THREE.BoxGeometry(def.length, 0.06, T + 0.04);
         capGeometry.translate(0, H - 0.03, 0);
         kit.part(slab, capGeometry, trim, { outline: false, cast: false });
@@ -903,10 +925,10 @@ function buildBookshelf(root, mounts, kit) {
     const zc = PASSAGE_Z;
     const h = 2.1;
     const cx = x0 + depth / 2;
-    const passage = new THREE.Group();
-    passage.visible = false;
-    mounts.add(passage);
-    const opening = buildPassage(passage, kit, x0 + 0.014, 1);
+    const opening = kit.box(mounts, 0.021, 2.08, PASSAGE_WIDTH, '#080c13', {
+        x: x0 - T - 0.02, y: 1.04, z: zc, cast: false, outline: false,
+        material: new THREE.MeshBasicMaterial({ color: '#080c13' }),
+    });
     const hinge = new THREE.Group();
     hinge.position.set(x0 + 0.019, 0, zc + len / 2);
     root.add(hinge);
@@ -952,12 +974,10 @@ function buildBookshelf(root, mounts, kit) {
         get moving() { return openingAmount !== target; },
         act() {
             target = 1 - target;
-            passage.visible = true;
         },
         update(dt) {
             if (openingAmount === target) return;
             openingAmount = THREE.MathUtils.clamp(openingAmount + (target ? 1 : -1) * dt * 0.91, 0, 1);
-            passage.visible = openingAmount > 0;
             hinge.rotation.y = -1.51 * THREE.MathUtils.smoothstep(openingAmount, 0, 1);
             collider.minZ = THREE.MathUtils.lerp(zc - len / 2, zc + 0.49, openingAmount);
             collider.maxX = THREE.MathUtils.lerp(x0 + depth + 0.02, x0 + len + 0.04, openingAmount);
@@ -1559,7 +1579,7 @@ export function buildRoom(gradientMap, terminalTexture, tvTexture) {
 
     const raceHatch = buildRaceHatch(root, kit);
 
-    const walls = buildWalls(root, kit);
+    const walls = buildWalls(root, kit, { bookshelfOpening: true });
     const byName = Object.fromEntries(walls.map((wall) => [wall.name, wall]));
     const bookshelf = buildBookshelf(root, byName.left.mounts, kit);
     const lab = buildAlienLab(kit, buildWalls);

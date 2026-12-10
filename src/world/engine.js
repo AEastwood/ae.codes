@@ -21,6 +21,7 @@ import {
     PLAYER_RADIUS,
     resolveCollisions,
     turnTowards,
+    walkAroundFixtures,
     WALK_SPEED,
     wrapAngle,
     yawOf,
@@ -92,6 +93,7 @@ export async function createWorld({
     onAudioZones = () => {},
     onRace = () => {},
     onRaceAvailable = () => {},
+    onLabStatus = () => {},
     onInvestigation = () => {},
     audioDebug = false,
     getDesktop = () => null,
@@ -294,7 +296,15 @@ export async function createWorld({
         threshold: new THREE.Vector3(4.23, 0, PASSAGE_Z),
         anchor: new THREE.Vector3(4.42, 1.36, PASSAGE_Z), label: () => 'Return to bedroom',
     };
-    const things = [computer, ...room.interactions, labEntrance, labExit, room.lab.console];
+    const things = [computer, ...room.interactions, labEntrance, labExit, room.lab.console, ...room.lab.interactions];
+    let lastLabStatus = '';
+    function reportLabStatus() {
+        const status = inLab ? room.lab.status() : null;
+        const key = JSON.stringify(status);
+        if (key === lastLabStatus) return;
+        lastLabStatus = key;
+        onLabStatus(status);
+    }
     const thingById = Object.fromEntries(things.map((thing) => [thing.id, thing]));
     for (const thing of things) for (const target of thing.targets) target.userData.interaction = thing.id;
     const interactables = things.flatMap((thing) => thing.targets);
@@ -465,9 +475,7 @@ export async function createWorld({
         const chairEntry = chair ? findChairEntry() : null;
         const route = (chair ? chairEntry?.route
             : thing === computer || thing.kind === 'desk-height' ? chairApproach(room.chair, thing.standPoint) : null) ?? [];
-        if (thing === room.lab.console && me.position.x > -0.9) {
-            route.push(new THREE.Vector3(1.32, 0, -0.63), new THREE.Vector3(-2.68, 0, -0.63));
-        }
+        if (inLab) route.push(...walkAroundFixtures(me.position, thing.standPoint, room.lab.colliders, room.bounds));
         walkTo(chairEntry?.point ?? thing.standPoint, thing.id, route);
     }
 
@@ -1443,6 +1451,7 @@ export async function createWorld({
             room.door.open(easeInOutCubic(Math.min(hauntedDoorAge / 2.1, 1)), hauntedDoorAge);
         }
         if (inLab) room.lab.update(dt, now / 1000);
+        if (inLab || lastLabStatus !== 'null') reportLabStatus();
         room.blind.update(dt);
         room.updateClock();
         room.desk.updateRgb(now / 1000);

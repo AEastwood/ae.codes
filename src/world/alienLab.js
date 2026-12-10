@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { disposeObject } from './toon';
+import { buildLabEquipment } from './labEquipment';
 
 export const PASSAGE_Z = -1.7;
 export const PASSAGE_WIDTH = 1.37;
@@ -98,6 +99,7 @@ export function buildAlienLab(kit, walls) {
         }
     }
     const structure = walls(root, kit, { wall: '#243943', trim: STEEL });
+    const equipment = buildLabEquipment(root, kit, structure, colliders);
     for (const wall of structure) {
         kit.box(wall.mounts, wall.name === 'back' || wall.name === 'front' ? 8.7 : 6.8, 0.019, 0.02, null, {
             x: wall.point.x + wall.normal.x * 0.025, y: 2.56, z: wall.point.z + wall.normal.z * 0.025,
@@ -156,19 +158,6 @@ export function buildAlienLab(kit, walls) {
             kit.box(root, 0.054, 0.019, 0.019, null, { x: x - 0.23, y: 0.38 + row * 0.205, z: -2.292, material: row % 3 ? CYAN : AMBER, outline: false, cast: false });
         }
     }
-    machine(2.50, 2.55, 1.55, 0.92, 0.72);
-    for (let i = 0; i < 4; i += 1) {
-        kit.box(root, 1.35, 0.034, 0.025, SILVER, { x: 2.5, y: 0.16 + i * 0.13, z: 2.08, outline: false });
-    }
-    machine(-2.74, 2.56, 1.86, 0.68, 0.76);
-    const sampleGlass = glass.clone();
-    sampleGlass.opacity = 0.26;
-    for (const [i, x] of [-3.25, -2.74, -2.23].entries()) {
-        kit.cylinder(root, 0.132, 0.145, 0.057, STEEL, { x, y: 0.79, z: 2.56 }, 16);
-        kit.cylinder(root, 0.119, 0.119, 0.28, null, { x, y: 0.955, z: 2.56, material: sampleGlass, outline: false, cast: false }, 16);
-        kit.sphere(root, 1, '#7eaa83', { x, y: 0.94, z: 2.56, sx: 0.055, sy: 0.05 + i * 0.023, sz: 0.062 });
-        kit.cylinder(root, 0.128, 0.128, 0.039, SILVER, { x, y: 1.105, z: 2.56 }, 16);
-    }
     for (const x of [-0.91, 1.04]) {
         const pipe = new THREE.CatmullRomCurve3([
             new THREE.Vector3(x, 0.75, -3.42), new THREE.Vector3(x, 1.03, -3.42),
@@ -191,21 +180,24 @@ export function buildAlienLab(kit, walls) {
 
     return {
         root, walls: structure, colliders, exit, dispose: specimen.dispose,
+        interactions: equipment.interactions, status: equipment.status,
         console: {
             id: 'cryo-console', lab: true, targets: [monitor, button],
             standPoint: new THREE.Vector3(-2.68, 0, -1.86), standYaw: Math.PI,
             anchor: new THREE.Vector3(-2.74, 1.71, -2.67), label: () => 'Scan specimen',
-            act() { scanAge = 0; },
+            act() { if (equipment.scanSpecimen()) scanAge = 0; },
         },
         update(dt, time) {
-            scanAge += dt;
-            const scanningNow = scanAge < 4;
+            equipment.update(dt, time);
+            if (equipment.active) scanAge += dt;
+            const scanningNow = equipment.active && scanAge < 4;
             scanner.visible = scanningNow;
             scanner.position.y = 0.41 + Math.sin(scanAge * Math.PI / 4) * 1.78;
             screen.visible = !scanningNow;
             scanScreen.visible = scanningNow;
             specimen.update(time);
-            glow.intensity = 4.2 + Math.sin(time * 2.8) * 0.42 + (scanningNow ? 1.4 : 0);
+            glow.color.set(equipment.alarm ? '#ff594d' : '#53f7da');
+            glow.intensity = equipment.active ? 4.2 + Math.sin(time * 2.8) * 0.42 + (scanningNow ? 1.4 : 0) : 0.36;
             dust.forEach((particle, i) => { particle.position.y = 0.43 + ((time * (0.16 + i % 3 * 0.044) + i * 0.37) % 1.78); });
         },
     };
