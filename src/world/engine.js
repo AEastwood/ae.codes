@@ -95,7 +95,7 @@ export async function createWorld({
     onRaceAvailable = () => {},
     onLabStatus = () => {},
     onInvestigation = () => {},
-    audioDebug = false,
+    localDebug = false,
     getDesktop = () => null,
 }) {
     // Fetch the model first: nothing touches the GPU until it's here and we're still wanted
@@ -199,10 +199,10 @@ export async function createWorld({
     let recordCue = null;
     let recordStatus = {};
     const recordAudio = new Audio();
-    const vinylSound = createVinylSpatialAudio(recordAudio, room.vinylSpeakers, player.ears, ROOM, audioDebug);
+    const vinylSound = createVinylSpatialAudio(recordAudio, room.vinylSpeakers, player.ears, ROOM, localDebug);
     room.root.add(vinylSound.zones);
     function toggleAudioZones() {
-        if (!audioDebug || inLab) return;
+        if (!localDebug || inLab) return;
         vinylSound.zones.visible = !vinylSound.zones.visible;
         vinylSound.showEars(vinylSound.zones.visible);
         onAudioZones(vinylSound.zones.visible);
@@ -512,22 +512,20 @@ export async function createWorld({
         if (mode === 'play' && game.press('b') === 'exit') leave();
     }
 
-    function switchArena(enter) {
-        inArena = enter;
-        room.lab.root.visible = !enter;
-        arena.root.visible = enter;
-        if (enter) {
-            arena.begin();
-            me.position.copy(arena.spawn);
-            ambient.intensity = 1.12;
-            key.intensity = 1.36;
-            view.yaw = 0;
-        } else {
-            me.position.set(-22.36, 0, 4.70);
-            ambient.intensity = 0.76;
-            key.intensity = 0.78;
-            view.yaw = -0.18;
+    function travel(space, x, z) {
+        inLab = space !== 'bedroom';
+        inArena = space === 'arena';
+        room.root.visible = !inLab;
+        room.lab.root.visible = inLab && !inArena;
+        arena.root.visible = inArena;
+        ambient.intensity = inArena ? 1.12 : inLab ? 0.76 : 1.5;
+        key.intensity = inArena ? 1.36 : inLab ? 0.78 : 1.7;
+        view.yaw = inArena ? 0 : inLab ? -0.18 : 0.38;
+        if (vinylSound.zones.visible) {
+            onAudioZones(!inLab);
+            vinylSound.showEars(!inLab);
         }
+        me.position.set(x, 0, z);
         me.speed = 0;
         me.goal = null;
         me.arrivedAt = null;
@@ -536,8 +534,46 @@ export async function createWorld({
         setMode('explore');
     }
 
+    let arenaReturn = [-22.36, 4.70];
+    function switchArena(enter) {
+        if (enter) {
+            arena.begin();
+            travel('arena', arena.spawn.x, arena.spawn.z);
+        } else travel('lab', ...arenaReturn);
+    }
+
+    function debugTravel(destination) {
+        if (!localDebug || !['explore', 'approach'].includes(mode)) return;
+        const points = {
+            bedroom: [0, 0.8], containment: [2.75, 0.05], engineering: [-10.0, -4.4],
+            signal: [-10.1, 0.58], observatory: [-9.3, 4.83],
+        };
+        releaseKeys();
+        if (destination === 'arena') {
+            if (!inArena) arenaReturn = inLab ? [me.position.x, me.position.z] : [2.75, 0.05];
+            switchArena(true);
+        } else if (Object.hasOwn(points, destination)) {
+            travel(destination === 'bedroom' ? 'bedroom' : 'lab', ...points[destination]);
+        }
+    }
+
+    function arenaAction(action) {
+        if (!inArena || !roaming()) return;
+        room.lab.enableSound();
+        if (action === 'strike') {
+            if (arena.strike(me.position)) {
+                me.goal = null;
+                me.arrivedAt = null;
+            }
+        } else if (arena.dodgeRoll(inputDirection(held, view.yaw), me.yaw)) {
+            me.goal = null;
+            me.arrivedAt = null;
+        }
+    }
+
     function arrive(thing) {
         if (thing.id === 'lab-arena') {
+            arenaReturn = [-22.36, 4.70];
             switchArena(true);
         } else if (thing === computer && computerChairEntry) {
             releaseKeys();
@@ -859,7 +895,7 @@ export async function createWorld({
         }
         if (mode === 'desk' && !event.metaKey && !event.ctrlKey && (event.key.length === 1 || event.key === 'Backspace')) keyTap = 1;
         if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable="true"]')) return;
-        if (audioDebug && event.code === 'KeyV' && (roaming() || mode === 'turntable') && !inLab) {
+        if (localDebug && event.code === 'KeyV' && (roaming() || mode === 'turntable') && !inLab) {
             event.preventDefault();
             if (!event.repeat) toggleAudioZones();
             return;
@@ -891,6 +927,11 @@ export async function createWorld({
             return;
         }
         if (!roaming()) return;
+        if (inArena && ['Space', 'KeyQ'].includes(event.code)) {
+            event.preventDefault();
+            if (!event.repeat) arenaAction(event.code === 'Space' ? 'dodge' : 'strike');
+            return;
+        }
         const name = KEYS[event.code];
         if (mode === 'sit') {
             if (name) held[name] = true;
@@ -1176,11 +1217,14 @@ export async function createWorld({
             }
         }
 
-        const wanted = direction ? WALK_SPEED : 0;
+        const dodge = inArena ? arena.dodgeDirection : null;
+        if (dodge) direction = dodge;
+        const wanted = direction ? (inArena ? 2.65 : WALK_SPEED) : 0;
         me.speed = approach(me.speed, wanted, direction ? 9 : 12, dt);
         if (direction) {
             // Slow into a goal so he doesn't overshoot it
-            const step = me.goal ? Math.min(me.speed * dt, directionTo(me.position, me.goal.point).distance) : me.speed * dt;
+            const step = dodge ? 7.2 * dt
+                : me.goal ? Math.min(me.speed * dt, directionTo(me.position, me.goal.point).distance) : me.speed * dt;
             const before = me.position.clone();
             const wanted = { x: me.position.x + direction.x * step, z: me.position.z + direction.z * step };
             const space = inArena ? arena : inLab ? room.lab : room;
@@ -1204,22 +1248,7 @@ export async function createWorld({
 
         const inDoorway = Math.abs(me.position.z - PASSAGE_Z) < 0.39;
         if (!inArena && direction && inDoorway && (inLab ? me.position.x > 4.11 : room.bookshelf.open && me.position.x < -4.11)) {
-            inLab = !inLab;
-            room.root.visible = !inLab;
-            room.lab.root.visible = inLab;
-            if (vinylSound.zones.visible) {
-                onAudioZones(!inLab);
-                vinylSound.showEars(!inLab);
-            }
-            ambient.intensity = inLab ? 0.76 : 1.5;
-            key.intensity = inLab ? 0.78 : 1.7;
-            me.position.x = inLab ? 3.56 : -3.56;
-            view.target.set(me.position.x, 1.15, me.position.z);
-            view.yaw = inLab ? -0.18 : 0.38;
-            marker.material.opacity = 0;
-            me.goal = null;
-            me.arrivedAt = null;
-            setMode('explore');
+            travel(inLab ? 'bedroom' : 'lab', inLab ? -3.56 : 3.56, me.position.z);
         }
 
         // Got there: face the thing, then use it
@@ -1278,7 +1307,7 @@ export async function createWorld({
 
         const playing = withGuitar() ? moveGuitar(dt) : null;
         player.object.position.copy(me.position);
-        player.object.rotation.set(0, me.yaw, 0);
+        player.object.rotation.set(dodge ? 0.48 : 0, me.yaw, 0);
         const deskHands = mode === 'focus' || mode === 'desk' ? room.desk.hands : null;
         const pressing = moveChairGrab(dt) ?? moveButtonPress(dt) ?? moveRecordCue(dt) ?? moveDoorKnock(dt);
         const sleeve = carriedRecord?.sleeve;
@@ -1288,7 +1317,7 @@ export async function createWorld({
         }
         keyTap = Math.max(0, keyTap - dt * 11);
         if (deskHands) room.desk.moveMouse(mouseTravel.x, mouseTravel.y);
-        const bodyLower = Math.max(sitting, pressing?.crouch ?? 0);
+        const bodyLower = Math.max(sitting, pressing?.crouch ?? 0, dodge ? 0.65 : 0);
         player.update(dt, direction ? me.speed : 0, bodyLower, playing, pressing, sleeve?.visible ? sleeve : null, deskHands, keyTap);
     }
 
@@ -1521,6 +1550,8 @@ export async function createWorld({
 
     return {
         interact: () => interact(),
+        arenaAction,
+        debugTravel: localDebug ? debugTravel : undefined,
         investigationControl(action, ...args) { investigation?.[action]?.(...args); },
         enterRace, startRace, showRaceCircuits, leaveRace,
         raceInput: (action, down) => race?.input(action, down),

@@ -121,6 +121,9 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
     const wing = buildLabWing(root, kit, colliders, program, equipment, sound, surfaces);
     const arena = buildAlienArena(kit, sound, unlockTrophy);
     for (const z of [-3.5, 3.5]) colliders.push({ minX: -4.51, maxX: 4.52, minZ: z - 0.08, maxZ: z + 0.08 });
+    for (const [minZ, maxZ] of [[-3.5, LAB_LINK_Z - 0.9], [LAB_LINK_Z + 0.9, 3.5]]) {
+        colliders.push({ minX: -4.67, maxX: -4.50, minZ, maxZ });
+    }
     for (const wall of structure) {
         kit.box(wall.mounts, wall.name === 'back' || wall.name === 'front' ? 8.7 : 6.8, 0.019, 0.055, null, {
             x: wall.point.x + wall.normal.x * 0.025, y: 2.56, z: wall.point.z + wall.normal.z * 0.025,
@@ -129,10 +132,22 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
     }
     const exit = buildPassage(root, kit, 4.484, CYAN);
     const pod = new THREE.Group();
-    pod.position.set(0.1, 0, -1.95);
+    pod.position.set(0.1, 0, -1.46);
     root.add(pod);
-    const podCollision = { minX: -0.79, maxX: 0.99, minZ: -2.84, maxZ: -1.06 };
+    const podCollision = { minX: -0.79, maxX: 0.99, minZ: pod.position.z - 0.89, maxZ: pod.position.z + 0.89 };
     colliders.push(podCollision);
+    for (const radius of [1.13, 1.20]) {
+        kit.part(root, new THREE.RingGeometry(radius - 0.015, radius, 64), null, {
+            x: pod.position.x, z: pod.position.z, y: 0.013, rx: -Math.PI / 2, material: radius > 1.15 ? AMBER : CYAN,
+            outline: false, cast: false,
+        });
+    }
+    // Align the marked aisle to the west link and keep equipment clear of both door approaches.
+    for (const z of [1.14, 1.69]) {
+        for (let i = 0; i < 8; i += 1) kit.box(root, 0.24, 0.01, 0.025, null, {
+            x: -4.27 + i * 0.36, z, y: 0.014, material: CYAN, outline: false, cast: false,
+        });
+    }
     kit.cylinder(pod, 0.90, 0.94, 0.16, STEEL, { y: 0.08 }, 32);
     kit.cylinder(pod, 0.66, 0.72, 0.23, INK, { y: 0.245 }, 32);
     kit.cylinder(pod, 0.65, 0.65, 0.036, null, { y: 0.354, material: CYAN, outline: false }, 32);
@@ -151,7 +166,7 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
     }
     const specimen = buildSpecimen(pod);
     const route = [
-        [0.10, -1.95], [0.10, -0.60], [-0.83, 0.60], [-3.4, 1.42], [-6.2, 1.42],
+        [pod.position.x, pod.position.z], [0.10, -0.25], [-0.83, 0.65], [-3.4, LAB_LINK_Z], [-6.2, LAB_LINK_Z],
         [-6.2, 4.73], [-10.5, 4.94], [-10.9, 6.80], [-16.6, 6.80],
         [-16.6, 4.7], [-19.2, 4.7], [TRANSIT_END.x, TRANSIT_END.z],
     ].map(([x, z]) => new THREE.Vector3(x, 0, z));
@@ -162,16 +177,16 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
     let released = false;
     let transit = false;
     let sector = 'Containment Lab 07';
-    const releasePanel = kit.box(root, 0.79, 0.91, 0.58, STEEL, { x: 1.75, y: 0.455, z: -0.49 });
+    const releasePanel = kit.box(root, 0.79, 0.91, 0.58, STEEL, { x: 1.75, y: 0.455, z: -1.43 });
     const releaseButton = kit.box(releasePanel, 0.38, 0.07, 0.22, null, { z: 0.105, y: 0.455, material: AMBER });
     kit.part(releasePanel, new THREE.PlaneGeometry(0.70, 0.18), null, {
         z: 0.297, y: 0.26, material: label('CRYO RELEASE', 'INTERLOCK CONTROL'), outline: false, cast: false,
     });
-    colliders.push({ minX: 1.355, maxX: 2.145, minZ: -0.78, maxZ: -0.2 });
+    colliders.push({ minX: 1.355, maxX: 2.145, minZ: -1.72, maxZ: -1.14 });
     wing.interactions.push({
         id: 'lab-release', lab: true, targets: [releaseButton, releasePanel],
-        standPoint: new THREE.Vector3(1.75, 0, 0.15), standYaw: Math.PI,
-        anchor: new THREE.Vector3(1.75, 1.31, -0.36), label: () => released ? 'Review specimen release' : 'Release Specimen 07',
+        standPoint: new THREE.Vector3(1.75, 0, -0.70), standYaw: Math.PI,
+        anchor: new THREE.Vector3(1.75, 1.31, -1.25), label: () => released ? 'Review specimen release' : 'Release Specimen 07',
         act() { equipment.notify(program.release({ power: equipment.active, archive: equipment.archiveDecoded })); },
     });
     function guideSpecimen(dt, time) {
@@ -231,16 +246,16 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
     });
     scanner.visible = false;
 
-    machine(-2.75, -2.68, 1.8, 0.94, 1.03);
-    kit.box(root, 1.87, 0.09, 1.0, STEEL, { x: -2.75, y: 1.07, z: -2.68 });
-    const monitor = kit.box(root, 1.39, 0.47, 0.12, STEEL, { x: -2.75, y: 1.38, z: -2.92, rx: -0.15 });
+    machine(-2.19, -1.68, 1.42, 0.78, 1.03);
+    kit.box(root, 1.48, 0.09, 0.83, STEEL, { x: -2.19, y: 1.07, z: -1.68 });
+    const monitor = kit.box(root, 1.31, 0.47, 0.12, STEEL, { x: -2.19, y: 1.38, z: -1.92, rx: -0.15 });
     const standby = label('SPECIMEN 07', 'CRYOSTASIS / STANDBY');
     const scanning = label('SPECIMEN 07', 'BIO-SCAN / VITALS ACTIVE');
     const screen = kit.part(monitor, new THREE.PlaneGeometry(1.28, 0.36), null, { z: 0.066, material: standby, outline: false, cast: false });
     // Keep both display materials in the scene for the room's resource cleanup.
     const scanScreen = kit.part(monitor, new THREE.PlaneGeometry(1.28, 0.36), null, { z: 0.067, material: scanning, outline: false, cast: false });
     scanScreen.visible = false;
-    const button = kit.box(root, 0.18, 0.06, 0.16, null, { x: -2.19, y: 1.13, z: -2.32, material: AMBER });
+    const button = kit.box(root, 0.18, 0.06, 0.16, null, { x: -1.78, y: 1.13, z: -1.36, material: AMBER });
     let scanAge = 6;
 
     for (const x of [2.38, 3.52]) {
@@ -254,7 +269,7 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
         const pipe = new THREE.CatmullRomCurve3([
             new THREE.Vector3(x, 0.75, -3.42), new THREE.Vector3(x, 1.03, -3.42),
             new THREE.Vector3(x, 2.05, -3.42), new THREE.Vector3(x, 2.40, -3.34),
-            new THREE.Vector3(x * 0.43, 2.40, -2.49),
+            new THREE.Vector3(x * 0.43, 2.40, pod.position.z - 0.53),
         ]);
         kit.part(structure[0].mounts, new THREE.TubeGeometry(pipe, 24, 0.036, 10, false), SILVER, { outline: false });
         for (const y of [1.19, 1.66, 2.07]) {
@@ -279,8 +294,8 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
         cutaway: wing.cutWalls,
         console: {
             id: 'cryo-console', lab: true, targets: [monitor, button],
-            standPoint: new THREE.Vector3(-2.68, 0, -1.86), standYaw: Math.PI,
-            anchor: new THREE.Vector3(-2.74, 1.71, -2.67), label: () => 'Scan specimen',
+            standPoint: new THREE.Vector3(-2.19, 0, -0.88), standYaw: Math.PI,
+            anchor: new THREE.Vector3(-2.19, 1.71, -1.68), label: () => 'Scan specimen',
             act() { if (equipment.scanSpecimen()) scanAge = 0; },
         },
         update(dt, time, position) {
@@ -308,7 +323,7 @@ export function buildAlienLab(kit, walls, unlockTrophy) {
             wing.update(dt, time, state, journey);
             if (released && journey >= 2.6 && colliders.includes(podCollision)) {
                 const at = colliders.indexOf(podCollision);
-                colliders.splice(at, 1, { minX: -0.71, maxX: 0.91, minZ: -2.77, maxZ: -1.13 });
+                colliders.splice(at, 1, { minX: -0.71, maxX: 0.91, minZ: pod.position.z - 0.82, maxZ: pod.position.z + 0.82 });
             }
             glow.color.set(equipment.alarm ? '#ff594d' : '#53f7da');
             glow.intensity = equipment.active ? 4.2 + Math.sin(time * 2.8) * 0.42 + (scanningNow ? 1.4 : 0) : 0.36;

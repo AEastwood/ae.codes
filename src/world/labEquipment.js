@@ -60,7 +60,7 @@ export function buildLabEquipment(root, kit, walls, colliders) {
         };
     }
 
-    const reactor = machine('Field reactor', -3.8, 0.15, 0.98, 1.16, 0.58);
+    const reactor = machine('Field reactor', -3.78, -0.30, 0.98, 1.16, 0.58);
     const rotor = new THREE.Group();
     rotor.position.y = 1.14;
     reactor.add(rotor);
@@ -75,13 +75,13 @@ export function buildLabEquipment(root, kit, walls, colliders) {
         });
     }
     control('lab-power', () => active ? 'Shut down reactor' : 'Start reactor', button(reactor, 0.39, 0.63, 0),
-        [-2.86, 0.15], -Math.PI / 2, () => {
+        [-2.84, -0.30], -Math.PI / 2, () => {
             active = !active;
             if (!active) deployed = false;
             message = active ? 'Reactor online. Equipment power restored.' : 'Reactor offline. Emergency battery running.';
         });
 
-    const relay = machine('Signal relay', 3.66, 0.45, 1.02, 0.85, 0.82);
+    const relay = machine('Signal relay', 3.55, 2.47, 1.02, 0.85, 0.82);
     const dish = new THREE.Group();
     dish.position.y = 1.39;
     relay.add(dish);
@@ -94,13 +94,13 @@ export function buildLabEquipment(root, kit, walls, colliders) {
     const indicators = CHANNELS.map((_, index) => kit.box(relay, 0.085, 0.025, 0.07, null, {
         x: -0.22 + index * 0.13, y: 0.864, z: 0.2, material: flash, outline: false,
     }));
-    control('lab-relay', 'Tune signal relay', button(relay, -0.40, 0.87, -0.08), [2.75, 0.45], Math.PI / 2, powered(() => {
+    control('lab-relay', 'Tune signal relay', button(relay, -0.33, 0.87, -0.29), [3.55, 1.61], 0, powered(() => {
         channel = (channel + 1) % CHANNELS.length;
         signal ||= channel === 2;
         message = channel === 2 ? 'Channel 07 locked. Signal source: inside the chamber.' : 'Relay tuned to ' + CHANNELS[channel] + '.';
     }));
 
-    const bench = machine('Sample analyser', -2.63, 2.56, 1.87, 0.82, 0.85);
+    const bench = machine('Sample analyser', -2.76, 2.88, 1.87, 0.82, 0.85);
     const glass = new THREE.MeshPhysicalMaterial({ color: '#67d3ae', transparent: true, opacity: 0.27, depthWrite: false });
     const vials = [];
     for (let i = 0; i < SAMPLES.length; i += 1) {
@@ -111,14 +111,14 @@ export function buildLabEquipment(root, kit, walls, colliders) {
         vials.push(fragment);
         kit.cylinder(bench, 0.125, 0.125, 0.045, STEEL, { x, y: 1.25 }, 16);
         const selector = button(bench, x, 0.91, -0.29, amber);
-        control('lab-sample-' + i, 'Analyse ' + SAMPLES[i][0], selector, [-3.25 + i * 0.43, 1.75], 0, powered(() => {
+        control('lab-sample-' + i, 'Analyse ' + SAMPLES[i][0], selector, [bench.position.x + x, 2.05], 0, powered(() => {
             sample = i;
             analysis = true;
             message = SAMPLES[i][1];
         }));
     }
 
-    const archive = machine('Holographic archive', 2.43, 2.62, 1.22, 0.94, 0.69);
+    const archive = machine('Holographic archive', -0.94, 2.86, 1.22, 0.94, 0.69);
     const projection = new THREE.Group();
     projection.position.y = 1.24;
     archive.add(projection);
@@ -128,7 +128,7 @@ export function buildLabEquipment(root, kit, walls, colliders) {
         kit.part(projection, new THREE.TorusGeometry(0.45, 0.014, 7, 32), null, { y, rx: Math.PI / 2, material: power, outline: false });
     }
     control('lab-archive', () => logs ? 'Close archive' : 'Access archive', button(archive, 0.32, 0.75, -0.27),
-        [2.43, 1.73], 0, powered(() => {
+        [-0.94, 1.97], 0, powered(() => {
             if (!logs && (!signal || !analysis || scan === null || scan < 4)) {
                 message = 'Archive locked. Complete a bio-scan, lock channel 07, and analyse a sample.';
                 return;
@@ -138,7 +138,7 @@ export function buildLabEquipment(root, kit, walls, colliders) {
             message = logs ? 'Recovered log 07: The reply started before we transmitted. Release authorised. Check Engineering, Signal Control, and the Observatory.' : 'Archive projection closed.';
         }));
 
-    const dock = machine('Survey rover dock', 0.10, 2.73, 1.18, 0.82, 0.25);
+    const dock = machine('Survey rover dock', 1.10, 2.88, 1.18, 0.82, 0.25);
     const rover = new THREE.Group();
     rover.name = 'Rook survey rover';
     root.add(rover);
@@ -150,15 +150,15 @@ export function buildLabEquipment(root, kit, walls, colliders) {
         kit.cylinder(rover, 0.108, 0.108, 0.087, '#161e28', { x, y: 0.115, z, rz: Math.PI / 2 }, 14);
     }
     control('lab-rover', () => deployed ? 'Recall survey rover' : 'Deploy survey rover', button(dock, 0.37, 0.31, -0.28),
-        [0.10, 1.84], 0, powered(() => {
+        [1.10, 2.01], 0, powered(() => {
             deployed = !deployed;
             message = deployed ? 'Rook deployed. Surveying the lab floor.' : 'Rook returning to dock.';
         }));
 
-    const panel = machine('Containment interlock', 0.15, -3.17, 1.02, 0.38, 0.84);
+    const panel = machine('Containment interlock', -1.64, -3.17, 1.02, 0.38, 0.84);
     kit.box(panel, 0.56, 0.17, 0.055, null, { y: 0.98, z: 0.19, material: red });
     control('lab-alarm', () => alarm ? 'Reset containment alarm' : 'Test containment alarm',
-        button(panel, 0.32, 0.89, 0.12, red), [1.28, -2.97], -Math.PI / 2, () => {
+        button(panel, 0.32, 0.89, 0.12, red), [-1.64, -2.49], Math.PI, () => {
             alarm = !alarm;
             message = alarm ? 'Containment drill active. The exit remains open.' : 'Containment drill ended. Chamber secure.';
         });
@@ -175,15 +175,10 @@ export function buildLabEquipment(root, kit, walls, colliders) {
             kit.box(wall.mounts, 0.71, 0.035, 0.084, null, { x, z, y: 2.72, ry: rotation, material: power, outline: false });
         }
     }
-    for (const side of [-1, 1]) {
-        for (let i = 0; i < 11; i += 1) {
-            kit.box(root, 0.21, 0.012, 0.08, null, { x: side * 1.48, y: 0.013, z: -0.52 + i * 0.19, material: amber, outline: false });
-        }
-    }
     const emergency = new THREE.PointLight(RED, 0, 7);
     emergency.position.set(0.2, 2.65, 0.5);
     root.add(emergency);
-    const home = new THREE.Vector3(0.1, 0.28, 2.72);
+    const home = new THREE.Vector3(dock.position.x, 0.28, dock.position.z);
     const target = new THREE.Vector3();
     let patrol = 0;
     rover.position.copy(home);
@@ -222,7 +217,7 @@ export function buildLabEquipment(root, kit, walls, colliders) {
             vials.forEach((vial, index) => { vial.position.y = 1.06 + (analysis && active && index === sample ? Math.sin(time * 3) * 0.055 : 0); });
             if (deployed && active) {
                 patrol += dt * 1.15;
-                target.set(Math.sin(patrol) * 1.05, 0, 0.74 + Math.cos(patrol) * 0.66);
+                target.set(1.12 + Math.sin(patrol) * 0.98, 0, 0.83 + Math.cos(patrol) * 0.45);
             } else target.copy(home);
             const direction = Math.atan2(target.x - rover.position.x, target.z - rover.position.z);
             if (rover.position.distanceToSquared(target) > 0.005) rover.rotation.y = direction;

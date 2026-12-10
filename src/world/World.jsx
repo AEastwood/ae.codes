@@ -12,7 +12,7 @@ const isCoarsePointer = () => typeof window !== 'undefined' && window.matchMedia
 // Below this width the desktop takes the whole screen instead of sitting in the monitor
 const COMPACT_WIDTH = 820;
 const isCompact = () => typeof window !== 'undefined' && window.innerWidth < COMPACT_WIDTH;
-const localAudioDebug = () => typeof window !== 'undefined'
+const isLocalDebug = () => typeof window !== 'undefined'
     && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
 const LINKS = socials.links.map(({ name, url }) => ({ name, url }));
 
@@ -55,6 +55,7 @@ export default function World() {
     const [race, setRace] = useState(null);
     const [raceAvailable, setRaceAvailable] = useState(false);
     const [labStatus, setLabStatus] = useState(null);
+    const [debugOpen, setDebugOpen] = useState(false);
     const [investigation, setInvestigation] = useState(null);
     const [compact, setCompact] = useState(isCompact);
     const [touch] = useState(isCoarsePointer);
@@ -100,7 +101,7 @@ export default function World() {
                 onRaceAvailable: (available) => !cancelled && setRaceAvailable(available),
                 onLabStatus: (snapshot) => !cancelled && setLabStatus(snapshot),
                 onInvestigation: (snapshot) => !cancelled && setInvestigation(snapshot),
-                audioDebug: localAudioDebug(),
+                localDebug: isLocalDebug(),
                 getDesktop: () => desktopRef.current,
                 onGuitar: ({ style, key, time }) => {
                     if (cancelled) return;
@@ -223,9 +224,13 @@ export default function World() {
                     {labStatus.boss ? (
                         <>
                             {labStatus.boss.phase !== 'won' && (
-                                <p className="text-[#ffe0bb]">
-                                    Phase {labStatus.boss.stage}/3 · {labStatus.boss.defence} · Shields {labStatus.boss.shields}/4
-                                </p>
+                                <div className="space-y-1 text-[#ffe0bb]">
+                                    <p>Health {labStatus.boss.playerHealth}/{labStatus.boss.maxPlayerHealth} · Stamina {labStatus.boss.stamina}%</p>
+                                    <progress className="h-2 w-full accent-[#d66b83]" aria-label="Specimen 07 health"
+                                        value={labStatus.boss.health} max={labStatus.boss.maxHealth} />
+                                    {labStatus.boss.cue && <p className="text-[#ffca83]">{labStatus.boss.cue}</p>}
+                                    {!touch && <p className="text-[#91c8c6]">Q · Strike &nbsp; Space · Dodge</p>}
+                                </div>
                             )}
                             <p role="status" className="mt-2 leading-relaxed">{labStatus.boss.message}</p>
                         </>
@@ -244,6 +249,37 @@ export default function World() {
                     </>}
                     </>}
                 </aside>
+            )}
+            {touch && labStatus?.boss && !['lost', 'won'].includes(labStatus.boss.phase) && (
+                <div className="absolute bottom-5 right-5 z-10 flex gap-2">
+                    <button type="button" className="rounded-full bg-[#142531] px-4 py-3 text-white"
+                        onClick={() => engineRef.current?.arenaAction('dodge')}>Dodge</button>
+                    <button type="button" className="rounded-full bg-[#533448] px-4 py-3 text-white"
+                        onClick={() => engineRef.current?.arenaAction('strike')}>Strike</button>
+                </div>
+            )}
+            {status === 'ready' && isLocalDebug() && ['explore', 'approach'].includes(mode) && (
+                <div className="absolute right-3 top-3 z-20 flex flex-col items-end gap-2 font-mono text-xs text-[#d2f9f4]">
+                    <button type="button" className="rounded border border-[#71efe2]/45 bg-[#101e29]/95 px-3 py-2"
+                        aria-expanded={debugOpen} aria-controls="local-world-debug" onClick={() => setDebugOpen((open) => !open)}>
+                        Debug
+                    </button>
+                    {debugOpen && (
+                        <div id="local-world-debug" className="grid grid-cols-2 gap-2 rounded-lg border border-[#71efe2]/45 bg-[#101e29]/95 p-3">
+                            {[
+                                ['bedroom', 'Bedroom'], ['containment', 'Containment'],
+                                ['engineering', 'Engineering'], ['signal', 'Signal Control'],
+                                ['observatory', 'Observatory'], ['arena', labStatus?.boss ? 'Restart boss' : 'Boss arena'],
+                            ].map(([id, label]) => (
+                                <button type="button" key={id} className="rounded bg-[#253843] px-3 py-2 hover:bg-[#33505a]"
+                                    onClick={() => {
+                                        engineRef.current?.debugTravel(id);
+                                        setDebugOpen(false);
+                                    }}>{label}</button>
+                            ))}
+                        </div>
+                    )}
+                </div>
             )}
             {mode === 'sit' && raceAvailable && (
                 <button type="button"
@@ -310,7 +346,7 @@ export default function World() {
                 </>
             )}
 
-            {localAudioDebug() && (atTurntable || (exploring && audioZones)) && (
+            {isLocalDebug() && (atTurntable || (exploring && audioZones)) && (
                 <div className="absolute left-4 top-4 flex flex-col items-start gap-2 font-mono text-xs">
                     <button type="button" aria-pressed={audioZones} onClick={() => engineRef.current?.toggleAudioZones()} className="rounded-full border border-[#5fd3c7]/60 bg-[#0d0f1a]/85 px-4 py-2 hover:bg-[#123a37]">
                         {audioZones ? 'Hide speaker zones' : 'Show speaker zones'}{!touch && ' (V)'}

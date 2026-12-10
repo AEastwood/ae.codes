@@ -41,6 +41,7 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
     const violet = new THREE.MeshBasicMaterial({ color: '#b3a0ff', toneMapped: false });
     const red = new THREE.MeshBasicMaterial({ color: '#ff7771', toneMapped: false });
     const locker = finishes.wall('#354b53');
+    const panel = finishes.wall('#43525c');
     const ringMat = new THREE.MeshBasicMaterial({ color: '#7487b4', transparent: true, opacity: 0.7, toneMapped: false });
     let disposed = false;
     let miniatureOn = false;
@@ -92,8 +93,22 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
         group.position.set(x, 0, z);
         wing.add(group);
         kit.box(group, w, height, d, SHELL, { y: height / 2, outline: false, cast: false, material: locker });
-        kit.box(group, w + 0.04, 0.085, d + 0.04, EDGE, { y: height - 0.04, outline: false, cast: false });
-        kit.box(group, w + 0.045, 0.12, d + 0.045, EDGE, { y: 0.06, outline: false, cast: false });
+        kit.box(group, w, 0.085, d, EDGE, { y: height - 0.04, outline: false, cast: false });
+        kit.box(group, w, 0.12, d, EDGE, { y: 0.06, outline: false, cast: false });
+        const alongX = w > d;
+        const length = alongX ? w : d;
+        const count = Math.max(1, Math.ceil(length / 1.45));
+        const segment = length / count;
+        const width = alongX ? segment - 0.09 : w + 0.044;
+        const depth = alongX ? d + 0.044 : segment - 0.09;
+        for (let i = 0; i < count; i += 1) {
+            const along = (i + 0.5) * segment - length / 2;
+            const end = { x: alongX ? along : 0, z: alongX ? 0 : along };
+            kit.box(group, width, height - 0.43, depth, null, {
+                ...end, y: height / 2 + 0.03, material: panel, outline: false, cast: false,
+            });
+            kit.box(group, width, 0.055, depth, EDGE, { ...end, y: 0.26, outline: false, cast: false });
+        }
         const bounds = collide(x, z, w, d);
         surfaces.push({ group, bounds });
         return group;
@@ -125,9 +140,12 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
         kit.box(wing, 0.22, 0.19, width + 0.15, EDGE, { x, y: 2.42, z, outline: false });
     }
     function station(id, title, x, z, action, light = cyan) {
-        const stand = kit.box(wing, 0.73, 0.86, 0.52, EDGE, { x, y: 0.43, z });
-        kit.box(stand, 0.68, 0.26, 0.061, locker.color, { y: 0.32, z: 0.245, outline: false });
-        const target = kit.box(stand, 0.32, 0.079, 0.16, null, { y: 0.45, z: 0.13, material: light });
+        const stand = kit.box(wing, 0.73, 0.14, 0.52, EDGE, { x, y: 0.79, z });
+        kit.box(stand, 0.40, 0.69, 0.34, SHELL, { y: -0.41, z: -0.04, outline: false });
+        kit.box(stand, 0.59, 0.08, 0.46, EDGE, { y: -0.75, outline: false });
+        kit.box(stand, 0.60, 0.19, 0.14, SHELL, { y: 0.12, z: -0.16, rx: -0.23 });
+        kit.box(stand, 0.48, 0.08, 0.016, null, { y: 0.13, z: -0.086, material: light, outline: false, cast: false });
+        const target = kit.box(stand, 0.26, 0.045, 0.14, null, { y: 0.09, z: 0.13, material: light });
         collide(x, z, 0.73, 0.52);
         interactions.push({
             id, lab: true, targets: [target, stand], standPoint: new THREE.Vector3(x, 0, z + 0.70), standYaw: Math.PI,
@@ -150,8 +168,9 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
     deck(-11.25, 0, 13.5, 14.4);
     deck(-21.5, 4.8, 7, 4.8);
     // The main lab only connects on the left through the link at z = 1.42.
-    wall(-4.50, -3.34, 0.13, 7.72);
-    wall(-4.50, 4.76, 0.13, 4.88);
+    // The containment wall already spans the central section and has a real opening.
+    wall(-4.50, -5.35, 0.13, 3.70);
+    wall(-4.50, 5.35, 0.13, 3.70);
     const northWall = wall(-11.25, -7.20, 13.5, 0.14);
     const southWall = wall(-14.75, 7.20, 20.5, 0.14);
     wall(-18, -2.4, 0.14, 9.6);
@@ -162,7 +181,13 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
         wall(-8.15, (start + end) / 2, 0.14, end - start, 1.85);
     }
     for (const z of [-4.6, 0, 4.6]) doorframe(-8.15, z, 2.2);
-    doorframe(-4.50, LAB_LINK_Z, 1.8);
+    for (const [z, material] of [[-4.6, gold], [0, cyan], [4.6, violet]]) {
+        for (const side of [-1, 1]) {
+            kit.box(wing, 2.6, 0.008, 0.028, null, { x: -7.82, y: 0.016, z: z + side * 0.78,
+                material, outline: false, cast: false });
+        }
+    }
+    doorframe(-4.69, LAB_LINK_Z, 1.8);
     doorframe(-18, 4.70, 2.2);
     wall(-18, 3.0, 0.14, 1.2, 1.85);
     wall(-18, 6.5, 0.14, 1.4, 1.85);
@@ -185,17 +210,26 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
     fixture(-13, 4.9, '#a795ff');
     fixture(-22, 4.8, '#a087ff');
 
+    kit.box(wing, 4.35, 0.20, 0.94, SHELL, { x: -13.30, y: 0.10, z: -6.49 });
+    collide(-13.30, -6.49, 4.35, 0.94);
+    kit.cylinder(wing, 0.11, 0.11, 4.15, EDGE, { x: -13.30, y: 1.95, z: -6.77, rz: Math.PI / 2 }, 16);
     for (let i = 1; i <= 3; i += 1) {
-        const x = -11 - i * 1.10;
-        station(`lab-coolant-${i}`, `Route coolant relay ${i}`, x, -5.55, requirePower(() => program.routePower(i)), gold);
-        kit.cylinder(wing, 0.24, 0.24, 1.83, EDGE, { x, y: 0.96, z: -6.46 }, 18);
-        kit.cylinder(wing, 0.175, 0.175, 0.15, null, { x, y: 1.92, z: -6.46, material: gold, outline: false });
+        const x = -10.6 - i * 1.35;
+        station(`lab-coolant-${i}`, `Route coolant relay ${i}`, x, -5.65, requirePower(() => program.routePower(i)), gold);
+        kit.cylinder(wing, 0.31, 0.31, 1.62, EDGE, { x, y: 1.0, z: -6.50 }, 18);
+        for (const y of [0.34, 1.63]) kit.cylinder(wing, 0.331, 0.331, 0.14, SHELL, { x, y, z: -6.50 }, 18);
+        kit.cylinder(wing, 0.18, 0.19, 0.28, null, { x, y: 1.83, z: -6.50, material: gold, outline: false }, 14);
+        kit.part(wing, new THREE.PlaneGeometry(0.64, 0.16), null, {
+            x, y: 1.42, z: -6.178, material: signMaterial(`RELAY ${i}`, 'COOLANT'), outline: false,
+        });
     }
     model('utility_box_01', -16.5, 0, -6.2, 1.63);
     collide(-16.5, -6.2, 0.9, 0.70);
-    model('metal_toolbox', -16.4, 0.48, -4.15, 0.72);
+    kit.box(wing, 1.12, 0.77, 0.49, SHELL, { x: -16.4, y: 0.385, z: -4.77 });
+    collide(-16.4, -4.77, 1.12, 0.49);
+    model('metal_toolbox', -16.4, 0.772, -4.77, 0.72);
     const miniature = new THREE.Group();
-    miniature.position.set(-16.4, 1.1, -4.15);
+    miniature.position.set(-16.4, 1.28, -4.77);
     wing.add(miniature);
     kit.box(miniature, 0.16, 0.043, 0.15, null, { y: 0.1, material: violet, outline: false });
     kit.box(miniature, 0.16, 0.18, 0.023, null, { y: 0.19, z: -0.061, material: violet, outline: false });
@@ -212,15 +246,20 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
     station('lab-service-notes', 'Read Engineering service notes', -10.25, -5.76, () =>
         equipment.notify('Coolant: start at the middle relay. Visit the highest, then the lowest. Retrace to the middle. Receiver log: use the band one above the relay count, and the phase of the first relay.'), gold);
 
-    station('lab-carrier', 'Adjust receiver band', -13.3, -0.30, requirePower(() => program.tune()));
-    station('lab-phase', 'Adjust receiver phase', -11.95, -0.30, requirePower(() => program.shiftPhase()));
-    station('lab-gate-telemetry', 'Read gate telemetry', -10.5, -0.30, () =>
+    const signalZ = -1.34;
+    kit.box(wing, 4.72, 0.82, 0.58, SHELL, { x: -12.48, y: 0.41, z: -1.88 });
+    collide(-12.48, -1.88, 4.72, 0.58);
+    kit.box(wing, 2.56, 0.67, 0.16, EDGE, { x: -12.48, y: 1.28, z: -2.02, rx: -0.08 });
+    kit.box(wing, 2.33, 0.55, 0.016, '#10242d', { x: -12.48, y: 1.28, z: -1.92 });
+    station('lab-carrier', 'Adjust receiver band', -13.82, signalZ, requirePower(() => program.tune()));
+    station('lab-phase', 'Adjust receiver phase', -12.48, signalZ, requirePower(() => program.shiftPhase()));
+    station('lab-gate-telemetry', 'Read gate telemetry', -11.14, signalZ, () =>
         equipment.notify('Gate telemetry: set the outer ring one detent below the locked band. Set the inner ring to twice the locked phase.'));
     const carrier = [];
     for (let i = 0; i < 5; i += 1) carrier.push(kit.box(wing, 0.17, 0.47, 0.05, null, {
-        x: -13.91 + i * 0.28, y: 1.43, z: -0.49, material: cyan, outline: false,
+        x: -13.25 + i * 0.38, y: 1.28, z: -1.89, material: cyan, outline: false,
     }));
-    station('lab-radio-egg', 'Play the unidentified transmission', -15.9, -0.32, () => {
+    station('lab-radio-egg', 'Play the unidentified transmission', -16.35, -1.23, () => {
         recordingTime = 2;
         sound.signal();
         egg('radio', 'An old recording plays. It is your own door knock, followed by a reply in perfect time.');
@@ -234,12 +273,15 @@ export function buildLabWing(root, kit, colliders, program, equipment, sound, fi
     wing.add(orrery);
     kit.cylinder(wing, 0.75, 0.88, 0.24, EDGE, { x: -13.3, y: 0.12, z: 5.37 }, 24);
     collide(-13.3, 5.37, 1.6, 1.6);
+    for (const radius of [1.18, 1.37]) kit.part(wing, new THREE.RingGeometry(radius - 0.019, radius, 56), null, {
+        x: -13.3, z: 5.37, y: 0.015, rx: -Math.PI / 2, material: violet, outline: false, cast: false,
+    });
     kit.part(orrery, new THREE.IcosahedronGeometry(0.23, 2), null, { material: violet });
     const rings = [0.53, 0.78, 1.0].map((radius, index) => kit.part(orrery, new THREE.TorusGeometry(radius, 0.019, 8, 44), null,
         { rx: index * 0.8, material: index === 1 ? violet : cyan, outline: false, cast: false }));
-    station('lab-orbit', 'Rotate the outer ring', -11.53, 4.07, requirePower(() => program.align()), violet);
-    station('lab-inclination', 'Rotate the inner ring', -10.1, 4.07, requirePower(() => program.tilt()), violet);
-    station('lab-star-egg', 'Open the old observation log', -15.55, 5.95,
+    station('lab-orbit', 'Rotate the outer ring', -11.70, 4.01, requirePower(() => program.align()), violet);
+    station('lab-inclination', 'Rotate the inner ring', -14.91, 4.01, requirePower(() => program.tilt()), violet);
+    station('lab-star-egg', 'Open the old observation log', -16.70, 3.73,
         () => egg('observation', 'The first image from the telescope is a photograph of your room. The date is tomorrow.'), violet);
 
     const portal = new THREE.Group();

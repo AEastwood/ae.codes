@@ -49,15 +49,16 @@ export function rigLabSpecimen(mesh) {
     rig.frustumCulled = false;
     mesh.parent.add(rig);
     mesh.removeFromParent();
-    return function pose(distance, stride, time) {
+    return function pose(distance, stride, time, attack = 0) {
         const cycle = distance / 1.05 * Math.PI * 2;
         torso.rotation.y = Math.sin(cycle) * stride * 0.09;
         for (const { side, hip, knee, shoulder, elbow } of limbs) {
             const swing = Math.cos(cycle) * side;
             hip.rotation.x = swing * stride * 0.49;
             knee.rotation.x = Math.max(0, Math.sin(cycle) * side) * stride * 0.75;
-            shoulder.rotation.x = -swing * stride * 0.36 + Math.sin(time * 1.7) * (1 - stride) * 0.037;
-            elbow.rotation.x = -(0.10 + Math.max(0, swing) * 0.20) * stride;
+            shoulder.rotation.x = -swing * stride * 0.36 + Math.sin(time * 1.7) * (1 - stride) * 0.037 - attack * 1.08;
+            shoulder.rotation.z = side * attack * 0.48;
+            elbow.rotation.x = -(0.10 + Math.max(0, swing) * 0.20) * stride - Math.abs(attack) * 0.42;
         }
     };
 }
